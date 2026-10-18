@@ -1,3 +1,41 @@
+diff --git a/dist/client-BTIWJvaF.d.mts b/dist/client-BTIWJvaF.d.mts
+index 992c6ac6471c0eceb4eb60e3a9ebc71ac98e663d..0b6814d796ed44e41a922e30a9492c0648dd47d0 100644
+--- a/dist/client-BTIWJvaF.d.mts
++++ b/dist/client-BTIWJvaF.d.mts
+@@ -983,10 +983,10 @@ declare class Client extends Protocol<ClientContext> {
+    * `listen()` is era-transparent for consumers that already register those.
+    *
+    * `close()` tears the subscription down by aborting the listen request's
+-   * `requestSignal` (closes the SSE stream where the transport honors it)
+-   * AND sending `notifications/cancelled` referencing the listen request id
+-   * — both, unconditionally, so any spec-compliant server on any transport
+-   * sees the cancel. No automatic re-listen — call `listen()` again to
++   * `requestSignal`. Transports with per-request streams (Streamable HTTP)
++   * use that stream closure as the cancellation signal; other transports
++   * receive `notifications/cancelled` referencing the listen request id.
++   * No automatic re-listen — call `listen()` again to
+    * re-establish.
+    *
+    * On a 2025-era connection this throws a typed
+diff --git a/dist/client-yR_t4i05.d.cts b/dist/client-yR_t4i05.d.cts
+index 0326e73c02db1ebc9d07da5817a06dd7780d2be4..96b02769e3a7b0e3f0d19636e994a2ddc2f5d2a4 100644
+--- a/dist/client-yR_t4i05.d.cts
++++ b/dist/client-yR_t4i05.d.cts
+@@ -983,10 +983,10 @@ declare class Client extends Protocol<ClientContext> {
+    * `listen()` is era-transparent for consumers that already register those.
+    *
+    * `close()` tears the subscription down by aborting the listen request's
+-   * `requestSignal` (closes the SSE stream where the transport honors it)
+-   * AND sending `notifications/cancelled` referencing the listen request id
+-   * — both, unconditionally, so any spec-compliant server on any transport
+-   * sees the cancel. No automatic re-listen — call `listen()` again to
++   * `requestSignal`. Transports with per-request streams (Streamable HTTP)
++   * use that stream closure as the cancellation signal; other transports
++   * receive `notifications/cancelled` referencing the listen request id.
++   * No automatic re-listen — call `listen()` again to
+    * re-establish.
+    *
+    * On a 2025-era connection this throws a typed
 diff --git a/dist/index-BCNZS4Ap.d.mts b/dist/index-BCNZS4Ap.d.mts
 index 9dd0f80cfae3db66f0ad7762858d5e1fb217259f..3b19251c82368739993554ae37880e015b7e28a0 100644
 --- a/dist/index-BCNZS4Ap.d.mts
@@ -31,7 +69,7 @@ index 2050a30454739e753f91f627e23f52bb0dd7aaa8..ec97b3525b55e2bb6139aaf741003360
  /**
   * Flow context handed to {@linkcode Protocol._resolveNonCompleteResult}: the
 diff --git a/dist/public-C-9H-ftO.cjs b/dist/public-C-9H-ftO.cjs
-index 2427ea1fbf85eccf15bfb804aa80a8d7381232e7..7988692a3a71546b35d82b454f1b8a8468d9cf90 100644
+index 2427ea1fbf85eccf15bfb804aa80a8d7381232e7..80fc0b3e1c7e3d6577e1223dcda0c5b539513c9e 100644
 --- a/dist/public-C-9H-ftO.cjs
 +++ b/dist/public-C-9H-ftO.cjs
 @@ -1038,7 +1038,6 @@ async function discoverMetadataWithFallback(serverUrl, wellKnownType, fetchFn, o
@@ -68,7 +106,30 @@ index 2427ea1fbf85eccf15bfb804aa80a8d7381232e7..7988692a3a71546b35d82b454f1b8a84
  			sessionId: this.transport?.sessionId
  		}, this._inputRequiredDriverConfig, decoded, flow);
  	}
-@@ -3762,7 +3769,7 @@ var Client = class extends require_src.Protocol {
+@@ -3606,10 +3613,10 @@ var Client = class extends require_src.Protocol {
+ 	* `listen()` is era-transparent for consumers that already register those.
+ 	*
+ 	* `close()` tears the subscription down by aborting the listen request's
+-	* `requestSignal` (closes the SSE stream where the transport honors it)
+-	* AND sending `notifications/cancelled` referencing the listen request id
+-	* — both, unconditionally, so any spec-compliant server on any transport
+-	* sees the cancel. No automatic re-listen — call `listen()` again to
++	* `requestSignal`. Transports with per-request streams (Streamable HTTP)
++	* use that stream closure as the cancellation signal; other transports
++	* receive `notifications/cancelled` referencing the listen request id.
++	* No automatic re-listen — call `listen()` again to
+ 	* re-establish.
+ 	*
+ 	* On a 2025-era connection this throws a typed
+@@ -3664,6 +3671,7 @@ var Client = class extends require_src.Protocol {
+ 		};
+ 		const wireTeardown = async () => {
+ 			requestAbort.abort();
++			if (this.transport?.hasPerRequestStream === true) return;
+ 			await this.notification({
+ 				method: "notifications/cancelled",
+ 				params: { requestId: listenId }
+@@ -3762,7 +3770,7 @@ var Client = class extends require_src.Protocol {
  			const entry = typeof subscriptionId === "string" ? this._listenState.get(subscriptionId) : void 0;
  			if (entry !== void 0) {
  				const honored = this._wireCodec().validateNotification("notifications/subscriptions/acknowledged", raw);
@@ -77,7 +138,7 @@ index 2427ea1fbf85eccf15bfb804aa80a8d7381232e7..7988692a3a71546b35d82b454f1b8a84
  				return;
  			}
  		}
-@@ -3992,7 +3999,7 @@ var Client = class extends require_src.Protocol {
+@@ -3992,7 +4000,7 @@ var Client = class extends require_src.Protocol {
  	_excludeInvalidXMcpHeaderTools(result) {
  		if (this.getProtocolEra() !== "modern" || !this.transport || detectProbeTransportKind(this.transport) === "stdio") return;
  		const filtered = result.tools.filter((tool) => {
@@ -87,7 +148,7 @@ index 2427ea1fbf85eccf15bfb804aa80a8d7381232e7..7988692a3a71546b35d82b454f1b8a84
  				console.warn(`[mcp-sdk] excluding tool '${tool.name}' from tools/list: invalid x-mcp-header declaration — ${scan.reason}`);
  				return false;
 diff --git a/dist/public-CvV4ZHkX.mjs b/dist/public-CvV4ZHkX.mjs
-index fdb69ef9ee42ad4e1019cb4c9c727617286fe916..f9aa9f417133e62619db746be5018c3373c691ce 100644
+index fdb69ef9ee42ad4e1019cb4c9c727617286fe916..fd40db37161631cab5689f2139c7e624d8d27125 100644
 --- a/dist/public-CvV4ZHkX.mjs
 +++ b/dist/public-CvV4ZHkX.mjs
 @@ -1035,7 +1035,6 @@ async function discoverMetadataWithFallback(serverUrl, wellKnownType, fetchFn, o
@@ -124,7 +185,30 @@ index fdb69ef9ee42ad4e1019cb4c9c727617286fe916..f9aa9f417133e62619db746be5018c33
  			sessionId: this.transport?.sessionId
  		}, this._inputRequiredDriverConfig, decoded, flow);
  	}
-@@ -3759,7 +3766,7 @@ var Client = class extends Protocol {
+@@ -3603,10 +3610,10 @@ var Client = class extends Protocol {
+ 	* `listen()` is era-transparent for consumers that already register those.
+ 	*
+ 	* `close()` tears the subscription down by aborting the listen request's
+-	* `requestSignal` (closes the SSE stream where the transport honors it)
+-	* AND sending `notifications/cancelled` referencing the listen request id
+-	* — both, unconditionally, so any spec-compliant server on any transport
+-	* sees the cancel. No automatic re-listen — call `listen()` again to
++	* `requestSignal`. Transports with per-request streams (Streamable HTTP)
++	* use that stream closure as the cancellation signal; other transports
++	* receive `notifications/cancelled` referencing the listen request id.
++	* No automatic re-listen — call `listen()` again to
+ 	* re-establish.
+ 	*
+ 	* On a 2025-era connection this throws a typed
+@@ -3661,6 +3668,7 @@ var Client = class extends Protocol {
+ 		};
+ 		const wireTeardown = async () => {
+ 			requestAbort.abort();
++			if (this.transport?.hasPerRequestStream === true) return;
+ 			await this.notification({
+ 				method: "notifications/cancelled",
+ 				params: { requestId: listenId }
+@@ -3759,7 +3767,7 @@ var Client = class extends Protocol {
  			const entry = typeof subscriptionId === "string" ? this._listenState.get(subscriptionId) : void 0;
  			if (entry !== void 0) {
  				const honored = this._wireCodec().validateNotification("notifications/subscriptions/acknowledged", raw);
@@ -133,7 +217,7 @@ index fdb69ef9ee42ad4e1019cb4c9c727617286fe916..f9aa9f417133e62619db746be5018c33
  				return;
  			}
  		}
-@@ -3989,7 +3996,7 @@ var Client = class extends Protocol {
+@@ -3989,7 +3997,7 @@ var Client = class extends Protocol {
  	_excludeInvalidXMcpHeaderTools(result) {
  		if (this.getProtocolEra() !== "modern" || !this.transport || detectProbeTransportKind(this.transport) === "stdio") return;
  		const filtered = result.tools.filter((tool) => {
