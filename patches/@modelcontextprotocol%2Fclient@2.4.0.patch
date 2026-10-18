@@ -31,7 +31,7 @@ index 2050a30454739e753f91f627e23f52bb0dd7aaa8..ec97b3525b55e2bb6139aaf741003360
  /**
   * Flow context handed to {@linkcode Protocol._resolveNonCompleteResult}: the
 diff --git a/dist/public-C-9H-ftO.cjs b/dist/public-C-9H-ftO.cjs
-index 2427ea1fbf85eccf15bfb804aa80a8d7381232e7..0789ac0292e6ce5200fc73597bd5829083ab90d6 100644
+index 2427ea1fbf85eccf15bfb804aa80a8d7381232e7..7988692a3a71546b35d82b454f1b8a8468d9cf90 100644
 --- a/dist/public-C-9H-ftO.cjs
 +++ b/dist/public-C-9H-ftO.cjs
 @@ -1038,7 +1038,6 @@ async function discoverMetadataWithFallback(serverUrl, wellKnownType, fetchFn, o
@@ -68,6 +68,15 @@ index 2427ea1fbf85eccf15bfb804aa80a8d7381232e7..0789ac0292e6ce5200fc73597bd58290
  			sessionId: this.transport?.sessionId
  		}, this._inputRequiredDriverConfig, decoded, flow);
  	}
+@@ -3762,7 +3769,7 @@ var Client = class extends require_src.Protocol {
+ 			const entry = typeof subscriptionId === "string" ? this._listenState.get(subscriptionId) : void 0;
+ 			if (entry !== void 0) {
+ 				const honored = this._wireCodec().validateNotification("notifications/subscriptions/acknowledged", raw);
+-				entry.settle({ ack: honored.ok ? honored.value.params.notifications : {} });
++				entry.settle(honored.ok ? { ack: honored.value.params.notifications } : { cause: "remote", error: new require_src.SdkError(require_src.SdkErrorCode.InvalidResult, "Invalid subscriptions/listen acknowledgement", { method: "subscriptions/listen" }) });
+ 				return;
+ 			}
+ 		}
 @@ -3992,7 +3999,7 @@ var Client = class extends require_src.Protocol {
  	_excludeInvalidXMcpHeaderTools(result) {
  		if (this.getProtocolEra() !== "modern" || !this.transport || detectProbeTransportKind(this.transport) === "stdio") return;
@@ -78,7 +87,7 @@ index 2427ea1fbf85eccf15bfb804aa80a8d7381232e7..0789ac0292e6ce5200fc73597bd58290
  				console.warn(`[mcp-sdk] excluding tool '${tool.name}' from tools/list: invalid x-mcp-header declaration — ${scan.reason}`);
  				return false;
 diff --git a/dist/public-CvV4ZHkX.mjs b/dist/public-CvV4ZHkX.mjs
-index fdb69ef9ee42ad4e1019cb4c9c727617286fe916..dee9ecf8c451aa2e400efd823965565282e5bc5c 100644
+index fdb69ef9ee42ad4e1019cb4c9c727617286fe916..f9aa9f417133e62619db746be5018c3373c691ce 100644
 --- a/dist/public-CvV4ZHkX.mjs
 +++ b/dist/public-CvV4ZHkX.mjs
 @@ -1035,7 +1035,6 @@ async function discoverMetadataWithFallback(serverUrl, wellKnownType, fetchFn, o
@@ -115,6 +124,15 @@ index fdb69ef9ee42ad4e1019cb4c9c727617286fe916..dee9ecf8c451aa2e400efd8239655652
  			sessionId: this.transport?.sessionId
  		}, this._inputRequiredDriverConfig, decoded, flow);
  	}
+@@ -3759,7 +3766,7 @@ var Client = class extends Protocol {
+ 			const entry = typeof subscriptionId === "string" ? this._listenState.get(subscriptionId) : void 0;
+ 			if (entry !== void 0) {
+ 				const honored = this._wireCodec().validateNotification("notifications/subscriptions/acknowledged", raw);
+-				entry.settle({ ack: honored.ok ? honored.value.params.notifications : {} });
++				entry.settle(honored.ok ? { ack: honored.value.params.notifications } : { cause: "remote", error: new SdkError(SdkErrorCode.InvalidResult, "Invalid subscriptions/listen acknowledgement", { method: "subscriptions/listen" }) });
+ 				return;
+ 			}
+ 		}
 @@ -3989,7 +3996,7 @@ var Client = class extends Protocol {
  	_excludeInvalidXMcpHeaderTools(result) {
  		if (this.getProtocolEra() !== "modern" || !this.transport || detectProbeTransportKind(this.transport) === "stdio") return;
@@ -125,7 +143,7 @@ index fdb69ef9ee42ad4e1019cb4c9c727617286fe916..dee9ecf8c451aa2e400efd8239655652
  				console.warn(`[mcp-sdk] excluding tool '${tool.name}' from tools/list: invalid x-mcp-header declaration — ${scan.reason}`);
  				return false;
 diff --git a/dist/src-CeKsbNLO.mjs b/dist/src-CeKsbNLO.mjs
-index 4d390185ad2167d0e256fbf3aba1367a7e343bc0..ffae6fcf51807e0684e442a49bb6d601bd246be2 100644
+index 4d390185ad2167d0e256fbf3aba1367a7e343bc0..fc81f8947f5b14440ac86f0d68f687e8787336f4 100644
 --- a/dist/src-CeKsbNLO.mjs
 +++ b/dist/src-CeKsbNLO.mjs
 @@ -1092,11 +1092,7 @@ function build$1() {
@@ -159,6 +177,15 @@ index 4d390185ad2167d0e256fbf3aba1367a7e343bc0..ffae6fcf51807e0684e442a49bb6d601
  		nextCursor: CursorSchema$1.optional()
  	});
  	const ListPromptsResultSchema$1 = wireResult({
+@@ -3062,7 +3058,7 @@ function build() {
+ 	const CompleteRequestSchema$1 = wireRequest("completion/complete", completeParamsShape);
+ 	const DiscoverRequestSchema$1 = wireRequest("server/discover", {});
+ 	/** Anchor SubscriptionFilter (2026-only). */
+-	const SubscriptionFilterSchema$1 = z.object({
++	const SubscriptionFilterSchema$1 = z.looseObject({
+ 		toolsListChanged: z.boolean().optional(),
+ 		promptsListChanged: z.boolean().optional(),
+ 		resourcesListChanged: z.boolean().optional(),
 @@ -3119,7 +3115,7 @@ function build() {
  		"tools/list": liftedResult({
  			ttlMs: z.number().int().min(0),
@@ -198,7 +225,7 @@ index 4d390185ad2167d0e256fbf3aba1367a7e343bc0..ffae6fcf51807e0684e442a49bb6d601
  			const jsonrpcRequest = {
  				...request,
 diff --git a/dist/src-ohtppAR3.cjs b/dist/src-ohtppAR3.cjs
-index 7d9314447f98b6aea72649b4fed009fd306b8919..c7d8f6415c9279853169172e3a80983242c84ad4 100644
+index 7d9314447f98b6aea72649b4fed009fd306b8919..dace32e2143ec3ff219c9b3fb674f0e82778741a 100644
 --- a/dist/src-ohtppAR3.cjs
 +++ b/dist/src-ohtppAR3.cjs
 @@ -1093,11 +1093,7 @@ function build$1() {
@@ -232,6 +259,15 @@ index 7d9314447f98b6aea72649b4fed009fd306b8919..c7d8f6415c9279853169172e3a809832
  		nextCursor: CursorSchema$1.optional()
  	});
  	const ListPromptsResultSchema$1 = wireResult({
+@@ -3063,7 +3059,7 @@ function build() {
+ 	const CompleteRequestSchema$1 = wireRequest("completion/complete", completeParamsShape);
+ 	const DiscoverRequestSchema$1 = wireRequest("server/discover", {});
+ 	/** Anchor SubscriptionFilter (2026-only). */
+-	const SubscriptionFilterSchema$1 = zod_v4.object({
++	const SubscriptionFilterSchema$1 = zod_v4.looseObject({
+ 		toolsListChanged: zod_v4.boolean().optional(),
+ 		promptsListChanged: zod_v4.boolean().optional(),
+ 		resourcesListChanged: zod_v4.boolean().optional(),
 @@ -3120,7 +3116,7 @@ function build() {
  		"tools/list": liftedResult({
  			ttlMs: zod_v4.number().int().min(0),

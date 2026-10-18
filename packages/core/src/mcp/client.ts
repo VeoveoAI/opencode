@@ -3,14 +3,15 @@ export * as McpClient from "./client.js"
 import { pathToFileURL } from "node:url"
 import {
   type AuthProvider,
-  Client,
   InsufficientScopeError,
+  MissingRequiredClientCapabilityError,
   OAuthError,
   OAuthErrorCode,
   ProtocolError,
   SdkError,
   SdkErrorCode,
   SdkHttpError,
+  specTypeSchemas,
   StreamableHTTPClientTransport,
   UnauthorizedError,
   UnsupportedProtocolVersionError,
@@ -26,14 +27,27 @@ import {
   type ReadResourceResult,
   type Resource,
   type ResourceTemplateType,
+  type StandardSchemaV1Sync,
+  type Tool as SdkTool,
   type Transport,
   type VersionNegotiationOptions,
 } from "@modelcontextprotocol/client"
+import {
+  DispatchError,
+  createApplicationInputHandler,
+  createTaskSessionFromClient,
+  resultFromTaskOutcome,
+  toolDeclarationFromMcpTool,
+  type ToolExecution,
+} from "@modelcontextprotocol/ext-tasks/client"
+import { toJsonValue } from "@modelcontextprotocol/ext-tasks/core"
+import { hasTaskServerCapabilityV2 } from "@modelcontextprotocol/ext-tasks/core/v2"
 import { Cause, Clock, Duration, Effect, Exit, PlatformError, Queue, Schedule, Schema, Stream } from "effect"
 import { ConfigMCP } from "@opencode/schema/config/mcp"
 import type { Session } from "@opencode/schema/session"
 import { isRecord } from "@opencode/util/record"
 import { McpStdio } from "./stdio.js"
+import { TaskClient } from "./task-client.js"
 import { EventStreamRejectedError, EventStreamTerminatedError } from "./event-errors.js"
 
 export { EventStreamRejectedError, EventStreamTerminatedError }
@@ -309,6 +323,16 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
     config.type === "attached" ? { execution: ATTACHED_EXECUTION_TIMEOUT } : config.timeout
   // Attached clients run ordinary SDK servers over the initialize handshake.
   const protocol = config.type === "attached" ? "legacy" : config.protocol
+  const clientInfo = options.clientInfo ?? { name: "opencode", version: "unknown" }
+  const capabilities = {
+    ...(elicitation ? { elicitation: { form: {}, url: {} } } : {}),
+    // Legacy era only: roots are deprecated as of 2026-07-28 and modern servers cannot request them.
+    // Some legacy servers refuse to run without one (https://github.com/anomalyco/opencode/issues/2308).
+    ...(options.roots === false ? {} : { roots: {} }),
+    ...(options.events ? { extensions: { [EVENTS]: {} } } : {}),
+  }
+  // Registered once at initialize: the Task session also observes the client's close.
+  const closed = { callback: (_reason: string) => {} }
   const changed = { tools: () => {}, prompts: () => {}, resources: () => {} }
   const listChanged = (key: keyof typeof changed) => ({
     autoRefresh: false,
@@ -329,9 +353,11 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
   // The SDK fails pending requests with a bare "Connection closed"; the transport error before it says why.
   let lastError: string | undefined
   const explain = (error: unknown) =>
-    error instanceof SdkError && error.code === SdkErrorCode.ConnectionClosed && lastError
-      ? `${describe(error)}: ${lastError}`
-      : describe(error)
+    error instanceof DispatchError && error.cause instanceof Error
+      ? `${describe(error)}: ${describe(error.cause)}`
+      : error instanceof SdkError && error.code === SdkErrorCode.ConnectionClosed && lastError
+        ? `${describe(error)}: ${lastError}`
+        : describe(error)
 
   // Two more attempts, 250 ms and 1 s later, while the failure is transient and the deadline has not passed.
   const retrying = <A, E>(what: string, effect: Effect.Effect<A, E>, deadline = Infinity) =>
@@ -353,14 +379,8 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
     const context = yield* Effect.context()
     const runFork = Effect.runForkWith(context)
     const runPromise = Effect.runPromiseWith(context)
-    const client = new Client(options.clientInfo ?? { name: "opencode", version: "unknown" }, {
-      capabilities: {
-        ...(elicitation ? { elicitation: { form: {}, url: {} } } : {}),
-        // Legacy era only: roots are deprecated as of 2026-07-28 and modern servers cannot request them.
-        // Some legacy servers refuse to run without one (https://github.com/anomalyco/opencode/issues/2308).
-        ...(options.roots === false ? {} : { roots: {} }),
-        ...(options.events ? { extensions: { [EVENTS]: {} } } : {}),
-      },
+    const client = new TaskClient(clientInfo, {
+      capabilities,
       versionNegotiation: negotiation(protocol),
       listChanged: {
         tools: listChanged("tools"),
@@ -368,6 +388,7 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
         resources: listChanged("resources"),
       },
     })
+    client.onclose = () => closed.callback(lastError ? `Connection closed: ${lastError}` : "Connection closed")
     // Background work such as the standalone SSE stream reports failures only here; aborts come from close.
     client.onerror = (error) => {
       if (error.name === "AbortError") return
@@ -445,13 +466,14 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
   const failure = (error: unknown) => {
     // A tool call that relists first can fail with the list's already mapped expiry.
     if (error instanceof SessionExpiredError) return error
-    if (!(error instanceof SdkHttpError) || session.transport?.sessionId === undefined) return new Error(explain(error))
+    if (!(error instanceof SdkHttpError) || session.transport?.sessionId === undefined)
+      return new Error(explain(error), { cause: error })
     const expired =
       error.status === 404 ||
       (error.status === 400 &&
         typeof error.data.text === "string" &&
         error.data.text.includes("Bad Request: Server not initialized"))
-    if (!expired) return new Error(explain(error))
+    if (!expired) return new Error(explain(error), { cause: error })
     if (!session.reported) {
       session.reported = true
       session.expired?.()
@@ -508,6 +530,47 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
   }).pipe(Effect.exit)
   if (Exit.isSuccess(exit)) {
     const client = exit.value
+    // Task input requests also arrive outside any fiber; see initialize.
+    const runPromise = Effect.runPromiseWith(yield* Effect.context())
+    // Native modern Tasks (SEP-2663, `io.modelcontextprotocol/tasks`) for a server that declares them. A call
+    // brings its own elicitation handler as the application context, as an ordinary request does through `claim`.
+    const tasks =
+      client.getProtocolEra() === "modern" && hasTaskServerCapabilityV2(client.getServerCapabilities())
+        ? createTaskSessionFromClient<ElicitationHandler["create"] | undefined>(client, {
+            endpointId: server,
+            rawDispatch: client.dispatch,
+            v2RequestFraming: {
+              protocolVersion: client.getNegotiatedProtocolVersion()!,
+              clientInfo: Object.fromEntries(
+                Object.entries(clientInfo)
+                  .filter(([, value]) => value !== undefined)
+                  .map(([key, value]) => [key, toJsonValue(value)]),
+              ),
+              clientCapabilities: capabilities,
+            },
+            tools: { currentTool: () => undefined },
+            onInputRequest: createApplicationInputHandler({
+              elicitation: async (input, context) => {
+                const create = context.applicationContext ?? elicitation?.create
+                if (!create) throw new Error("MCP elicitation is unavailable")
+                return runPromise(
+                  create({
+                    server,
+                    params: decode(specTypeSchemas.ElicitRequestParams, input.params),
+                    signal: context.signal ?? new AbortController().signal,
+                  }),
+                )
+              },
+              roots: () => {
+                if (options.roots === false) throw new Error("MCP roots are unavailable")
+                return { roots: [{ uri: pathToFileURL(options.directory).href }] }
+              },
+              sampling: () => {
+                throw new Error("MCP sampling is not supported")
+              },
+            }),
+          })
+        : undefined
     yield* Effect.addFinalizer(() =>
       Effect.gen(function* () {
         // Close only aborts streams; the legacy session lives on until the server expires it unless
@@ -526,6 +589,7 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
             ),
             Effect.ignore,
           )
+        if (tasks) yield* Effect.tryPromise(() => tasks.close()).pipe(Effect.ignore)
         yield* Effect.tryPromise(() => client.close()).pipe(Effect.ignore)
       }),
     )
@@ -547,6 +611,82 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
     // first and leave the request unmade; the result is the same empty list without the noise.
     const advertised = (capability: "tools" | "prompts" | "resources") =>
       Boolean(client.getServerCapabilities()?.[capability])
+
+    // One Task-session tool call. Only it has a hard wall: on the execution timeout, or when the caller is
+    // interrupted, a created Task is cancelled remotely within 5 s. Like an ordinary call, its result is not
+    // checked against the tool's output schema.
+    const task = (
+      session: NonNullable<typeof tasks>,
+      tool: Tool,
+      meta: Record<string, string> | undefined,
+      input: Parameters<Connection["callTool"]>[0],
+    ) => {
+      const active: { execution?: ToolExecution<unknown, ElicitationHandler["create"] | undefined> } = {}
+      return Effect.tryPromise({
+        try: async (signal): Promise<SdkCallToolResult> => {
+          const deadline = new AbortController()
+          const timer = setTimeout(
+            () => deadline.abort(new Error(`MCP tool execution timed out after ${execution}ms`)),
+            execution,
+          )
+          const taskSignal = AbortSignal.any([signal, deadline.signal])
+          try {
+            const operation = await session.callTool(
+              input.name,
+              Object.fromEntries(Object.entries(input.args ?? {}).map(([key, value]) => [key, toJsonValue(value)])),
+              {
+                declaration: toolDeclarationFromMcpTool(tool as SdkTool),
+                metadata: meta,
+                signal: taskSignal,
+                requestTimeoutMs: execution,
+                applicationContext: input.elicitation,
+              },
+            )
+            active.execution = operation
+            const subscription =
+              operation.kind === "task"
+                ? await client.listenTask(operation.handle.taskId, { signal: taskSignal, timeout: catalog.timeout })
+                : undefined
+            try {
+              const settling = operation.settle({ signal: taskSignal })
+              const settled = await (subscription
+                ? Promise.race([
+                    settling,
+                    subscription.closed.then(() => {
+                      throw new Error(`MCP Task subscription closed before completion: ${operation.handle?.taskId}`)
+                    }),
+                  ])
+                : settling)
+              const result = decode(specTypeSchemas.CallToolResult, resultFromTaskOutcome(settled.outcome))
+              return { ...result, content: result.content ?? [] }
+            } finally {
+              await subscription?.close()
+            }
+          } catch (error) {
+            if (deadline.signal.aborted) {
+              if (active.execution?.kind === "task")
+                await active.execution.cancel(AbortSignal.timeout(5_000)).catch(() => {})
+              throw deadline.signal.reason
+            }
+            throw error
+          } finally {
+            clearTimeout(timer)
+          }
+        },
+        catch: (error) => error,
+      }).pipe(
+        Effect.onInterrupt(() =>
+          Effect.promise(async () => {
+            if (active.execution?.kind === "task") await active.execution.cancel(AbortSignal.timeout(5_000))
+          }).pipe(Effect.ignore),
+        ),
+        Effect.ensuring(
+          Effect.promise(async () => {
+            await active.execution?.close()
+          }).pipe(Effect.ignore),
+        ),
+      )
+    }
 
     // Annotated rather than `satisfies`: the inferred SDK types are cyclic, so declaration emit needs the named type.
     const connection: Connection = {
@@ -709,13 +849,14 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
           ),
         ),
       callTool: (input) => {
+        const meta = input.sessionID === undefined ? undefined : { "ai.opencode/sessionID": input.sessionID }
         const call = Effect.tryPromise({
           try: (signal) =>
             client.callTool(
               {
                 name: input.name,
                 arguments: input.args ?? {},
-                ...(input.sessionID === undefined ? {} : { _meta: { "ai.opencode/sessionID": input.sessionID } }),
+                ...(meta === undefined ? {} : { _meta: meta }),
               },
               {
                 signal: claim(signal, input),
@@ -738,18 +879,47 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
         })
         // A modern server rejects headers mirrored from a stale definition before running the tool,
         // so relist and retry once with the fresh definition.
-        return call.pipe(
+        const ordinary = call.pipe(
           Effect.catchIf(
             (error) => connection.modern && error instanceof ProtocolError && error.code === HEADER_MISMATCH,
             () => connection.tools().pipe(Effect.andThen(call)),
           ),
+        )
+        // On a server that declares Tasks, a listed tool runs through the Task session, unless it mirrors arguments
+        // into Mcp-Param-* headers: the SDK owns that projection and its callTool cannot yet return Tasks. The path is
+        // chosen before dispatch, and a mutation is never retried through the other one.
+        const run = tasks
+          ? Effect.suspend(() => {
+              const tool = listed.get(input.name)
+              return tool ? Effect.succeed(tool) : connection.tools().pipe(Effect.map(() => listed.get(input.name)))
+            }).pipe(
+              Effect.flatMap((tool): Effect.Effect<SdkCallToolResult, unknown> => {
+                if (!tool) return ordinary
+                if (hasHeaderAnnotation(tool.inputSchema))
+                  return ordinary.pipe(
+                    Effect.tapError((error) =>
+                      Effect.sync(() => {
+                        if (
+                          error instanceof MissingRequiredClientCapabilityError &&
+                          hasTaskServerCapabilityV2(error.requiredCapabilities)
+                        )
+                          error.message +=
+                            "; upstream MCP SDK cannot combine x-mcp-header projection with Task execution"
+                      }),
+                    ),
+                  )
+                return task(tasks, tool, meta, input)
+              }),
+            )
+          : ordinary
+        return run.pipe(
           Effect.mapError(failure),
           Effect.tapError((error) => Effect.logWarning("failed to call MCP tool", { server, error: error.message })),
           Effect.map(toCallToolResult),
         )
       },
       onClose: (callback) => {
-        client.onclose = () => callback(lastError ? `Connection closed: ${lastError}` : "Connection closed")
+        closed.callback = callback
       },
       onSessionExpired: (callback) => {
         session.expired = callback
@@ -831,4 +1001,43 @@ function toCallToolResult(result: SdkCallToolResult): CallToolResult {
       return []
     }),
   }
+}
+
+// Match only JSON Schema subschema positions inspected by the pinned upstream header scanner.
+function hasHeaderAnnotation(value: unknown): boolean {
+  if (!isRecord(value)) return false
+  if ("x-mcp-header" in value) return true
+  const maps = ["properties", "patternProperties", "dependentSchemas", "$defs", "definitions"]
+  if (
+    maps.some((key) => {
+      const entries = value[key]
+      return isRecord(entries) && Object.values(entries).some(hasHeaderAnnotation)
+    })
+  )
+    return true
+  return [
+    "items",
+    "prefixItems",
+    "contains",
+    "additionalProperties",
+    "unevaluatedProperties",
+    "unevaluatedItems",
+    "propertyNames",
+    "oneOf",
+    "anyOf",
+    "allOf",
+    "not",
+    "if",
+    "then",
+    "else",
+  ].some((key) => {
+    const entry = value[key]
+    return Array.isArray(entry) ? entry.some(hasHeaderAnnotation) : hasHeaderAnnotation(entry)
+  })
+}
+
+function decode<T>(schema: StandardSchemaV1Sync<T>, value: unknown): T {
+  const parsed = schema["~standard"].validate(value)
+  if (parsed.issues) throw new Error(`Invalid MCP result: ${parsed.issues.map((issue) => issue.message).join(", ")}`)
+  return parsed.value
 }

@@ -109,6 +109,7 @@
     "@lydell/node-pty": "catalog:",
     "@modelcontextprotocol/client": "2.4.0",
     "@modelcontextprotocol/core": "2.4.0",
+    "@modelcontextprotocol/ext-tasks": "0.2.2",
     "@modelcontextprotocol/server": "2.4.0",
     "@opencode/pty": "0.6.0",
     "@opencode/ai": "workspace:*",
