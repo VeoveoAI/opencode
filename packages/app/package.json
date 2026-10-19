@@ -35,6 +35,7 @@
   },
   "license": "MIT",
   "devDependencies": {
+    "@effect/platform-node": "catalog:",
     "@happy-dom/global-registrator": "20.0.11",
     "@hona/strobe": "catalog:",
     "@playwright/test": "catalog:",

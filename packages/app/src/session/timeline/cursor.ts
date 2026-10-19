@@ -61,9 +61,14 @@ export function createTimelineCursor(input: {
     if (effect.type === "history.seek") return input.seekHistory()
 
     if (effect.type === "hash.set")
-      return navigate(location.pathname + location.search + `#${input.anchor(effect.messageID)}`, { replace: true })
+      // The location includes a mounted app's base path, so it is not resolved against the base again.
+      return navigate(location.pathname + location.search + `#${input.anchor(effect.messageID)}`, {
+        replace: true,
+        resolve: false,
+      })
 
-    if (effect.type === "hash.clear") return navigate(location.pathname + location.search, { replace: true })
+    if (effect.type === "hash.clear")
+      return navigate(location.pathname + location.search, { replace: true, resolve: false })
 
     if (effect.type === "anchor.scroll") {
       const target = document.getElementById(effect.id)

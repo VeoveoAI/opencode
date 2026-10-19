@@ -1,6 +1,7 @@
 import { Platform, usePlatform } from "@/runtime/platform/platform"
 import { messageSync, type AsyncStorage, type SyncStorage } from "@solid-primitives/storage"
 import { checksum } from "@opencode/util/encode"
+import { BrowserStorage } from "@opencode/util/browser-storage"
 import { createSignal, onCleanup, untrack, type Accessor } from "solid-js"
 import { createStore, type SetStoreFunction, type Store } from "solid-js/store"
 import { Option, Predicate, Schema } from "effect"
@@ -51,8 +52,6 @@ type CopyFrom = { key: string; storage?: string; pick?: PickPart }
 const GLOBAL_STORAGE = "opencode.global.dat"
 
 const WINDOW_STORAGE = "opencode.window"
-
-const LOCAL_PREFIX = "opencode."
 
 const [localStorageState, setLocalStorageState] = createSignal(INITIAL_LOCAL_STORAGE_STATE)
 
@@ -157,7 +156,7 @@ function quota(error: unknown) {
 }
 
 /** Writes one `localStorage` value; returns `false` when it could not be stored. */
-function write(key: string, value: string) {
+function write(key: string, value: string, namespace: ReturnType<typeof BrowserStorage.namespace>) {
   try {
     localStorage.setItem(key, value)
     cacheSet(key, value)
@@ -171,7 +170,7 @@ function write(key: string, value: string) {
     }
   }
 
-  if (evict(localStorage, key, value)) {
+  if (evict(localStorage, key, value, namespace)) {
     dispatchLocalStorage({ type: "eviction.succeeded" })
 
     return true
@@ -183,12 +182,12 @@ function write(key: string, value: string) {
 }
 
 /**
- * Removes the key's own old value, then other opencode values largest first, until `value` fits. When
- * nothing makes room, every removed value is put back so a failed write loses no saved state.
+ * Removes the key's own old value, then other opencode values of the same mount largest first, until `value` fits.
+ * When nothing makes room, every removed value is put back so a failed write loses no saved state.
  */
-function evict(storage: Storage, keep: string, value: string) {
+function evict(storage: Storage, keep: string, value: string, namespace: ReturnType<typeof BrowserStorage.namespace>) {
   const items = Array.from({ length: storage.length }, (_, index) => storage.key(index))
-    .filter((name): name is string => name !== null && (name === keep || name.startsWith(LOCAL_PREFIX)))
+    .filter((name): name is string => name !== null && (name === keep || namespace.owns(name)))
     .flatMap((name) => {
       const stored = storage.getItem(name)
 
@@ -406,7 +405,9 @@ type LocalStorageView = {
 // A failed write never stops later reads, writes or removals: each call tries storage again, and the
 // cache only answers a read that storage cannot.
 function localStorageView(prefix?: string): LocalStorageView {
-  const item = (key: string) => (prefix ? `${prefix}:${key}` : key)
+  // A mounted app keeps its own keys; see BrowserStorage.
+  const namespace = BrowserStorage.namespace()
+  const item = (key: string) => namespace.key(prefix ? `${prefix}:${key}` : key)
 
   return {
     getItem: (key) => {
@@ -425,7 +426,7 @@ function localStorageView(prefix?: string): LocalStorageView {
 
       return stored
     },
-    setItem: (key, value) => write(item(key), value),
+    setItem: (key, value) => write(item(key), value, namespace),
     removeItem: (key) => {
       const name = item(key)
       cacheDelete(name)
@@ -485,7 +486,7 @@ export const Persist = {
   },
 }
 
-function resolveTarget(target: PersistTarget, platform: Platform): PersistTarget {
+function resolveTarget(target: PersistTarget, platform: Pick<Platform, "platform" | "windowID">): PersistTarget {
   if (target.scope !== "window") return target
   const windowID = platform.platform === "desktop" ? platform.windowID : "browser"
 
@@ -502,12 +503,10 @@ function resolveTarget(target: PersistTarget, platform: Platform): PersistTarget
  * again: a whole-value source is deleted from every storage the import reads, and a picked source, which other owners
  * share, stays while the value becomes `null`, which every store schema reads as its initial value without importing.
  */
-export function removePersisted(
-  target: Pick<PersistTarget, "draft" | "storage" | "workspaceStorageAliases" | "copyFrom" | "key">,
-  platform?: Platform,
-) {
-  if (target.draft && platform?.draftStore) {
-    void platform.draftStore.removeItem(`${target.storage ?? "default"}:${target.key}`)
+export function removePersisted(target: PersistTarget, platform?: Platform) {
+  const config = resolveTarget(target, platform ?? { platform: "web" })
+  if (config.draft && platform?.draftStore) {
+    void platform.draftStore.removeItem(`${config.storage ?? "default"}:${config.key}`)
   }
 
   const desktop = platform?.platform === "desktop" ? platform.storage : undefined
@@ -518,16 +517,17 @@ export function removePersisted(
     return localStorageView(name)
   }
 
-  const copies = target.copyFrom ?? []
+  const copies = config.copyFrom ?? []
 
-  if (copies.some((copy) => copy.pick)) void open(target.storage)?.setItem(target.key, "null")
-  else void open(target.storage)?.removeItem(target.key)
-  target.workspaceStorageAliases?.forEach((name) => void open(name)?.removeItem(target.key))
+  if (copies.some((copy) => copy.pick)) void open(config.storage)?.setItem(config.key, "null")
+  else void open(config.storage)?.removeItem(config.key)
+  config.workspaceStorageAliases?.forEach((name) => void open(name)?.removeItem(config.key))
+  if (config.previousKey) void open(undefined)?.removeItem(config.previousKey)
   copies.forEach((copy) => {
     if (copy.pick) return
-    void open(copy.storage ?? target.storage)?.removeItem(copy.key)
+    void open(copy.storage ?? config.storage)?.removeItem(copy.key)
 
-    if (target.storage) void open(undefined)?.removeItem(copy.key)
+    if (config.storage) void open(undefined)?.removeItem(copy.key)
   })
 }
 
@@ -675,9 +675,10 @@ export function persisted<S extends Schema.ConstraintCodec<object, unknown>>(
     return api
   })()
 
+  const namespace = BrowserStorage.namespace(isDesktop ? "/" : undefined)
   const channel =
     config.sync && typeof BroadcastChannel !== "undefined"
-      ? new BroadcastChannel(`opencode.persist:${config.storage ?? "default"}:${config.key}`)
+      ? new BroadcastChannel(namespace.key(`opencode.persist:${config.storage ?? "default"}:${config.key}`))
       : undefined
 
   if (channel) onCleanup(() => channel.close())

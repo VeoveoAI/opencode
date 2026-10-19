@@ -1,4 +1,5 @@
 // @refresh reload
+import { BrowserStorage } from "@opencode/util/browser-storage"
 
 import { createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js"
 import { makeEventListener } from "@solid-primitives/event-listener"
@@ -108,10 +109,13 @@ const names = new Map(
 // v2/resolve.test.ts resolves the same file as a DesktopTheme.
 const oc2Theme = oc2ThemeJson as DesktopTheme
 
+// A mounted app keeps its own theme; see BrowserStorage.
+const storageNamespace = BrowserStorage.namespace()
+
 // Storage access throws where localStorage is missing or blocked; every caller treats that as no stored value.
 function read(key: string) {
   try {
-    return localStorage.getItem(key)
+    return localStorage.getItem(storageNamespace.key(key))
   } catch {
     return null
   }
@@ -119,13 +123,13 @@ function read(key: string) {
 
 function write(key: string, value: string) {
   try {
-    localStorage.setItem(key, value)
+    localStorage.setItem(storageNamespace.key(key), value)
   } catch {}
 }
 
 function drop(key: string) {
   try {
-    localStorage.removeItem(key)
+    localStorage.removeItem(storageNamespace.key(key))
   } catch {}
 }
 
@@ -297,9 +301,10 @@ export const { use: useTheme, provider: ThemeProvider } = createSimpleContext({
 
     onMount(() => {
       makeEventListener(window, "storage", (e: StorageEvent) => {
-        if (e.key === STORAGE_KEYS.THEME_ID && e.newValue) dispatch({ type: "storage.theme.changed", id: e.newValue })
+        if (e.key === storageNamespace.key(STORAGE_KEYS.THEME_ID) && e.newValue)
+          dispatch({ type: "storage.theme.changed", id: e.newValue })
 
-        if (e.key === STORAGE_KEYS.COLOR_SCHEME && e.newValue)
+        if (e.key === storageNamespace.key(STORAGE_KEYS.COLOR_SCHEME) && e.newValue)
           dispatch({ type: "storage.scheme.changed", scheme: parseColorScheme(e.newValue) })
       })
 

@@ -1,3 +1,4 @@
+import { routePath } from "@/runtime/platform/base-path"
 import type { SessionInfo, SessionMessageUser } from "@opencode/client/promise"
 import type { ComposerSelection } from "@/composer/adapter"
 import { createSimpleContext } from "@opencode/ui/context"
@@ -603,7 +604,7 @@ export const { use: useTabs, provider: TabsProvider } = createSimpleContext({
             return
           }
 
-          const active = location.pathname === "/new-session" && location.query.draftId === draftID
+          const active = routePath(location.pathname) === "/new-session" && location.query.draftId === draftID
           setStore(
             produce((tabs) => {
               tabs[index] = next

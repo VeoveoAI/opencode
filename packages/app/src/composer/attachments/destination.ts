@@ -28,7 +28,9 @@ export function useAttachmentDestination(controls: Accessor<ComposerControls>) {
       const info = await sdk.api.server.info({ signal })
       // One directory per upload keeps the original filename without collisions; the server
       // normalizes the separators and returns the resolved path.
-      const url = new URL("/api/experimental/fs/write", sdk.http.url)
+      const base = new URL(sdk.http.url)
+      if (!base.pathname.endsWith("/")) base.pathname += "/"
+      const url = new URL("api/experimental/fs/write", base)
       url.searchParams.set("location[directory]", location().directory)
       url.searchParams.set("path", `${info.paths.tmp}/uploads/${uuid()}/${file.name}`)
 

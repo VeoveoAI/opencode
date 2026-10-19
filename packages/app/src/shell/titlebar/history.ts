@@ -40,7 +40,7 @@ export function createTitlebarHistory() {
       () => dispatch({ type: "traverse.timed-out", attempt: effect.attempt, currentUrl: untrack(path) }),
       effect.timeoutMs,
     )
-    navigate(effect.to.url, { state: effect.to.state })
+    navigate(effect.to.url, { state: effect.to.state, resolve: false })
   }
 
   createEffect(() => {
