@@ -62,7 +62,7 @@ export function ReviewEmpty(props: { review: ReviewModel; loadingClass: string }
       </Match>
       <Match when={props.review.diff().status === "no-vcs"}>
         <div class="h-full flex flex-col">
-          <SessionReviewEmptyNoGitV2 pending={props.review.initializingGit()} onInitGit={props.review.initializeGit} />
+          <SessionReviewEmptyNoGitV2 />
         </div>
       </Match>
       <Match when={props.review.diff().status === "offline" || props.review.diff().status === "error"}>
@@ -88,7 +88,7 @@ export function ReviewPanelEmpty(props: { review: ReviewModel }) {
         <div class="px-6 py-4 text-text-weak">{ctx.t("loadingChanges")}</div>
       </Match>
       <Match when={props.review.diff().status === "no-vcs"}>
-        <SessionReviewEmptyNoGitV2 pending={props.review.initializingGit()} onInitGit={props.review.initializeGit} />
+        <SessionReviewEmptyNoGitV2 />
       </Match>
       <Match when={props.review.diff().status === "offline" || props.review.diff().status === "error"}>
         <div class="h-full flex flex-col items-center justify-center">

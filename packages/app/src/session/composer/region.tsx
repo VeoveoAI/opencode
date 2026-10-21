@@ -239,13 +239,8 @@ export function createActiveSessionRegion(input: {
 
   onMount(() => makeEventListener(document, "keydown", handleKeyDown))
 
-  const revert = createSessionRevert({
-    session: input.session,
-    setActiveMessage: input.timeline.actions.setActiveMessage,
-  })
-
-  const revertMessage: NonNullable<SessionUserActions["revert"]> = (target) =>
-    revert.to(target.messageID, target.sessionID)
+  // VeoveoAI fork: only recall stays; Lore owns history and undo (see VEOVEO_FORK.md).
+  const revert = createSessionRevert()
 
   const fork = useSessionFork()
   const forkMessage: NonNullable<SessionUserActions["fork"]> = (target) => fork(target).then(() => undefined)
@@ -318,7 +313,6 @@ export function createActiveSessionRegion(input: {
     },
     navigateMessageByOffset: input.timeline.actions.navigateMessage,
     jumpToMessage: input.timeline.actions.jumpToMessage,
-    revert,
     focusInput: focus,
     model: () => {
       const selection = controls().model.selection
@@ -402,7 +396,6 @@ export function createActiveSessionRegion(input: {
       // Each timeline passes its own session and child flag, which a kept timeline holds while another is routed.
       timeline: (view: TimelineActionsView) =>
         createTimelineActions(view, {
-          revert: revertMessage,
           fork: forkMessage,
           pending: pendingSteer,
           chooseModel: () => command.trigger("model.choose"),

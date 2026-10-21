@@ -38,13 +38,6 @@ import {
   type ReviewFolderState,
 } from "./folder-machine"
 import {
-  createReviewInitGitState,
-  isInitializingGit,
-  transitionReviewInitGit,
-  type ReviewInitGitEffect,
-  type ReviewInitGitEvent,
-} from "./init-git-machine"
-import {
   INITIAL_REVIEW_RENDER_STATE,
   reviewMobileReady,
   reviewPanelReady,
@@ -590,116 +583,6 @@ export function createReviewModel(input: {
 
   const ready = changes.ready
 
-  // Git initialization per session. Each request keeps its session's object, so its server and location stay its own;
-  // only error feedback depends on which session is routed when it fails.
-  const [initGitState, setInitGitState] = createSignal(createReviewInitGitState())
-  const initGitRequests = new Map<number, DiffRequest>()
-  const initGitSessions = new Map<string, MountedSession>()
-
-  const dispatchInitGit = (event: ReviewInitGitEvent) => {
-    const next = transitionReviewInitGit(untrack(initGitState), event)
-
-    setInitGitState(next.state)
-
-    // The machine releases a session's button; the driver forgets the session object with it.
-    if (event.type === "disposed") initGitSessions.clear()
-
-    if (event.type !== "disposed" && !isInitializingGit(next.state, event.sessionKey))
-      initGitSessions.delete(event.sessionKey)
-    next.effects.forEach(runInitGitEffect)
-  }
-
-  const runInitGitEffect = (effect: ReviewInitGitEffect) => {
-    if (effect.type === "attempt.abort") {
-      const request = initGitRequests.get(effect.attempt)
-
-      initGitRequests.delete(effect.attempt)
-      clearTimeout(request?.timer)
-      request?.controller?.abort()
-
-      return
-    }
-
-    if (effect.type === "toast.failed") {
-      ctx.toast.show({
-        variant: "error",
-        title: ctx.t("common.requestFailed"),
-        description: effect.reason === "timeout" ? ctx.t("load.timeout") : effect.message,
-      })
-
-      return
-    }
-
-    const session = initGitSessions.get(effect.sessionKey)
-    const location = session?.location
-    const sessionKey = effect.sessionKey
-    const attempt = effect.attempt
-    const controller = new AbortController()
-    const signal = AbortSignal.any([ctx.signal, controller.signal])
-
-    if (effect.type === "vcs.init") {
-      initGitRequests.set(attempt, {
-        controller,
-        timer: setTimeout(
-          () => dispatchInitGit({ type: "init.timed-out", sessionKey, attempt, routedSessionKey: untrack(view).key }),
-          effect.timeoutMs,
-        ),
-      })
-      void Promise.try(() => {
-        if (!session || !location) throw new Error(ctx.t("common.requestFailed"))
-
-        return session.server.client.vcs.init({ location, provider: "git" }, { signal })
-      }).then(
-        () => dispatchInitGit({ type: "init.succeeded", sessionKey, attempt }),
-        (cause: unknown) =>
-          dispatchInitGit({
-            type: "init.failed",
-            sessionKey,
-            attempt,
-            routedSessionKey: untrack(view).key,
-            message: cause instanceof Error ? cause.message : undefined,
-          }),
-      )
-
-      return
-    }
-
-    initGitRequests.set(attempt, {
-      controller,
-      timer: setTimeout(() => dispatchInitGit({ type: "sync.timed-out", sessionKey, attempt }), effect.timeoutMs),
-    })
-    // Each refresh runs even when an earlier one fails: the repository exists either way.
-    void Promise.try(async () => {
-      if (!session || !location) return
-      const data = session.server.data
-
-      data.project.invalidate()
-      data.session.invalidate(session.id)
-      data.location.invalidate(location)
-      data.location.vcs.invalidate(location)
-      await data.project.sync().catch(() => undefined)
-
-      if (signal.aborted) return
-      await data.session.sync(session.id).catch(() => undefined)
-
-      if (signal.aborted) return
-      await Promise.allSettled([data.location.syncInfo(location), data.location.vcs.sync(location)])
-    })
-      .catch(() => undefined)
-      .then(() => dispatchInitGit({ type: "sync.settled", sessionKey, attempt }))
-  }
-
-  onCleanup(() => dispatchInitGit({ type: "disposed" }))
-
-  // Initializes Git for the routed session.
-  const initializeGit = () => {
-    const session = view()
-    const ready = Boolean(session.location && session.server.connected)
-
-    if (ready && !isInitializingGit(untrack(initGitState), session.key)) initGitSessions.set(session.key, session)
-    dispatchInitGit({ type: "init.requested", sessionKey: session.key, ready })
-  }
-
   // Oversized full-file patches come back without hunks; the file's own directory, or bounded context, usually fits.
   // Each request reads only its target, fixed when the file was previewed, so a session switch cannot answer it.
   const detailKey = (target: ReviewDetailTarget, stage: ReviewDetailStage) =>
@@ -1024,8 +907,6 @@ export function createReviewModel(input: {
     kinds,
     focusFile,
     hasChanges,
-    initializeGit,
-    initializingGit: () => isInitializingGit(initGitState(), view().key),
     readFile,
     mode,
     filter,
