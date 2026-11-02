@@ -87,7 +87,7 @@ The `ed62aad` baseline failures no longer reproduce at `a697f53`: app
 - On update: if upstream adopts Tasks or a newer SDK, re-check whether the client patch
   is still needed, then rerun `mcp-tasks.test.ts`.
 
-### MCP Skills
+### MCP Skills (`ce26ae7`, `c1bdaf4`, `e061f78`)
 
 The MCP Skills extension (`io.modelcontextprotocol/skills`, SEP-2640) on modern connections:
 a server's skills are OpenCode skills, loaded on demand and verified, with an origin, and a
