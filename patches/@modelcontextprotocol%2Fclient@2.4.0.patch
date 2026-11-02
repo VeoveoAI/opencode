@@ -1,6 +1,45 @@
-diff --git a/dist/index.cjs b/dist/index.cjs
---- a/dist/index.cjs
-+++ b/dist/index.cjs
+diff --git a/dist/client-BTIWJvaF.d.mts b/dist/client-BTIWJvaF.d.mts
+index 992c6ac6471c0eceb4eb60e3a9ebc71ac98e663d..0b6814d796ed44e41a922e30a9492c0648dd47d0 100644
+--- a/dist/client-BTIWJvaF.d.mts
++++ b/dist/client-BTIWJvaF.d.mts
+@@ -983,10 +983,10 @@ declare class Client extends Protocol<ClientContext> {
+    * `listen()` is era-transparent for consumers that already register those.
+    *
+    * `close()` tears the subscription down by aborting the listen request's
+-   * `requestSignal` (closes the SSE stream where the transport honors it)
+-   * AND sending `notifications/cancelled` referencing the listen request id
+-   * — both, unconditionally, so any spec-compliant server on any transport
+-   * sees the cancel. No automatic re-listen — call `listen()` again to
++   * `requestSignal`. Transports with per-request streams (Streamable HTTP)
++   * use that stream closure as the cancellation signal; other transports
++   * receive `notifications/cancelled` referencing the listen request id.
++   * No automatic re-listen — call `listen()` again to
+    * re-establish.
+    *
+    * On a 2025-era connection this throws a typed
+diff --git a/dist/client-yR_t4i05.d.cts b/dist/client-yR_t4i05.d.cts
+index 0326e73c02db1ebc9d07da5817a06dd7780d2be4..96b02769e3a7b0e3f0d19636e994a2ddc2f5d2a4 100644
+--- a/dist/client-yR_t4i05.d.cts
++++ b/dist/client-yR_t4i05.d.cts
+@@ -983,10 +983,10 @@ declare class Client extends Protocol<ClientContext> {
+    * `listen()` is era-transparent for consumers that already register those.
+    *
+    * `close()` tears the subscription down by aborting the listen request's
+-   * `requestSignal` (closes the SSE stream where the transport honors it)
+-   * AND sending `notifications/cancelled` referencing the listen request id
+-   * — both, unconditionally, so any spec-compliant server on any transport
+-   * sees the cancel. No automatic re-listen — call `listen()` again to
++   * `requestSignal`. Transports with per-request streams (Streamable HTTP)
++   * use that stream closure as the cancellation signal; other transports
++   * receive `notifications/cancelled` referencing the listen request id.
++   * No automatic re-listen — call `listen()` again to
+    * re-establish.
+    *
+    * On a 2025-era connection this throws a typed
+diff --git a/dist/public-C-9H-ftO.cjs b/dist/public-C-9H-ftO.cjs
+index 2427ea1fbf85eccf15bfb804aa80a8d7381232e7..869ef99cb686018a5ef4f57b1b88688aef5cde3a 100644
+--- a/dist/public-C-9H-ftO.cjs
++++ b/dist/public-C-9H-ftO.cjs
 @@ -1038,7 +1038,6 @@ async function discoverMetadataWithFallback(serverUrl, wellKnownType, fetchFn, o
  	else {
  		const wellKnownPath = buildWellKnownPath(wellKnownType, issuer.pathname);
@@ -17,7 +56,7 @@ diff --git a/dist/index.cjs b/dist/index.cjs
  	if (resource) authorizationUrl.searchParams.set("resource", resourceIndicatorToString(resource));
  	return {
  		authorizationUrl,
-@@ -3964,10 +3962,10 @@ var Client = class extends require_src.Protocol {
+@@ -3606,10 +3604,10 @@ var Client = class extends require_src.Protocol {
  	* `listen()` is era-transparent for consumers that already register those.
  	*
  	* `close()` tears the subscription down by aborting the listen request's
@@ -32,7 +71,7 @@ diff --git a/dist/index.cjs b/dist/index.cjs
  	* re-establish.
  	*
  	* On a 2025-era connection this throws a typed
-@@ -4022,6 +4020,7 @@ var Client = class extends require_src.Protocol {
+@@ -3664,6 +3662,7 @@ var Client = class extends require_src.Protocol {
  		};
  		const wireTeardown = async () => {
  			requestAbort.abort();
@@ -40,7 +79,7 @@ diff --git a/dist/index.cjs b/dist/index.cjs
  			await this.notification({
  				method: "notifications/cancelled",
  				params: { requestId: listenId }
-@@ -4120,7 +4119,7 @@ var Client = class extends require_src.Protocol {
+@@ -3762,7 +3761,7 @@ var Client = class extends require_src.Protocol {
  			const entry = typeof subscriptionId === "string" ? this._listenState.get(subscriptionId) : void 0;
  			if (entry !== void 0) {
  				const honored = this._wireCodec().validateNotification("notifications/subscriptions/acknowledged", raw);
@@ -49,45 +88,10 @@ diff --git a/dist/index.cjs b/dist/index.cjs
  				return;
  			}
  		}
-diff --git a/dist/index.d.cts b/dist/index.d.cts
---- a/dist/index.d.cts
-+++ b/dist/index.d.cts
-@@ -2595,10 +2595,10 @@ declare class Client extends Protocol<ClientContext> {
-    * `listen()` is era-transparent for consumers that already register those.
-    *
-    * `close()` tears the subscription down by aborting the listen request's
--   * `requestSignal` (closes the SSE stream where the transport honors it)
--   * AND sending `notifications/cancelled` referencing the listen request id
--   * — both, unconditionally, so any spec-compliant server on any transport
--   * sees the cancel. No automatic re-listen — call `listen()` again to
-+   * `requestSignal`. Transports with per-request streams (Streamable HTTP)
-+   * use that stream closure as the cancellation signal; other transports
-+   * receive `notifications/cancelled` referencing the listen request id.
-+   * No automatic re-listen — call `listen()` again to
-    * re-establish.
-    *
-    * On a 2025-era connection this throws a typed
-diff --git a/dist/index.d.mts b/dist/index.d.mts
---- a/dist/index.d.mts
-+++ b/dist/index.d.mts
-@@ -2595,10 +2595,10 @@ declare class Client extends Protocol<ClientContext> {
-    * `listen()` is era-transparent for consumers that already register those.
-    *
-    * `close()` tears the subscription down by aborting the listen request's
--   * `requestSignal` (closes the SSE stream where the transport honors it)
--   * AND sending `notifications/cancelled` referencing the listen request id
--   * — both, unconditionally, so any spec-compliant server on any transport
--   * sees the cancel. No automatic re-listen — call `listen()` again to
-+   * `requestSignal`. Transports with per-request streams (Streamable HTTP)
-+   * use that stream closure as the cancellation signal; other transports
-+   * receive `notifications/cancelled` referencing the listen request id.
-+   * No automatic re-listen — call `listen()` again to
-    * re-establish.
-    *
-    * On a 2025-era connection this throws a typed
-diff --git a/dist/index.mjs b/dist/index.mjs
---- a/dist/index.mjs
-+++ b/dist/index.mjs
+diff --git a/dist/public-CvV4ZHkX.mjs b/dist/public-CvV4ZHkX.mjs
+index fdb69ef9ee42ad4e1019cb4c9c727617286fe916..69f2bfcf0f162346424ce9111f57890f7c3ba9de 100644
+--- a/dist/public-CvV4ZHkX.mjs
++++ b/dist/public-CvV4ZHkX.mjs
 @@ -1035,7 +1035,6 @@ async function discoverMetadataWithFallback(serverUrl, wellKnownType, fetchFn, o
  	else {
  		const wellKnownPath = buildWellKnownPath(wellKnownType, issuer.pathname);
@@ -104,7 +108,7 @@ diff --git a/dist/index.mjs b/dist/index.mjs
  	if (resource) authorizationUrl.searchParams.set("resource", resourceIndicatorToString(resource));
  	return {
  		authorizationUrl,
-@@ -3961,10 +3959,10 @@ var Client = class extends Protocol {
+@@ -3603,10 +3601,10 @@ var Client = class extends Protocol {
  	* `listen()` is era-transparent for consumers that already register those.
  	*
  	* `close()` tears the subscription down by aborting the listen request's
@@ -119,7 +123,7 @@ diff --git a/dist/index.mjs b/dist/index.mjs
  	* re-establish.
  	*
  	* On a 2025-era connection this throws a typed
-@@ -4019,6 +4017,7 @@ var Client = class extends Protocol {
+@@ -3661,6 +3659,7 @@ var Client = class extends Protocol {
  		};
  		const wireTeardown = async () => {
  			requestAbort.abort();
@@ -127,7 +131,7 @@ diff --git a/dist/index.mjs b/dist/index.mjs
  			await this.notification({
  				method: "notifications/cancelled",
  				params: { requestId: listenId }
-@@ -4117,7 +4116,7 @@ var Client = class extends Protocol {
+@@ -3759,7 +3758,7 @@ var Client = class extends Protocol {
  			const entry = typeof subscriptionId === "string" ? this._listenState.get(subscriptionId) : void 0;
  			if (entry !== void 0) {
  				const honored = this._wireCodec().validateNotification("notifications/subscriptions/acknowledged", raw);
@@ -136,34 +140,10 @@ diff --git a/dist/index.mjs b/dist/index.mjs
  				return;
  			}
  		}
-diff --git a/dist/src-DpAS0jfg.cjs b/dist/src-DpAS0jfg.cjs
---- a/dist/src-DpAS0jfg.cjs
-+++ b/dist/src-DpAS0jfg.cjs
-@@ -1093,11 +1093,7 @@ function build$1() {
- 			properties: zod_v4.record(zod_v4.string(), JSONValueSchema$1).optional(),
- 			required: zod_v4.array(zod_v4.string()).optional()
- 		}).catchall(zod_v4.unknown()),
--		outputSchema: zod_v4.object({
--			type: zod_v4.literal("object"),
--			properties: zod_v4.record(zod_v4.string(), JSONValueSchema$1).optional(),
--			required: zod_v4.array(zod_v4.string()).optional()
--		}).catchall(zod_v4.unknown()).optional(),
-+		outputSchema: zod_v4.looseObject({ $schema: zod_v4.string().optional() }).optional(),
- 		annotations: ToolAnnotationsSchema$1.optional(),
- 		execution: ToolExecutionSchema$1.optional(),
- 		_meta: zod_v4.record(zod_v4.string(), zod_v4.unknown()).optional()
-@@ -3063,7 +3059,7 @@ function build() {
- 	const CompleteRequestSchema$1 = wireRequest("completion/complete", completeParamsShape);
- 	const DiscoverRequestSchema$1 = wireRequest("server/discover", {});
- 	/** Anchor SubscriptionFilter (2026-only). */
--	const SubscriptionFilterSchema$1 = zod_v4.object({
-+	const SubscriptionFilterSchema$1 = zod_v4.looseObject({
- 		toolsListChanged: zod_v4.boolean().optional(),
- 		promptsListChanged: zod_v4.boolean().optional(),
- 		resourcesListChanged: zod_v4.boolean().optional(),
-diff --git a/dist/src-WCy6ifGf.mjs b/dist/src-WCy6ifGf.mjs
---- a/dist/src-WCy6ifGf.mjs
-+++ b/dist/src-WCy6ifGf.mjs
+diff --git a/dist/src-CeKsbNLO.mjs b/dist/src-CeKsbNLO.mjs
+index 4d390185ad2167d0e256fbf3aba1367a7e343bc0..598c1440923f60cf7ecb260d826afaf149fee4a5 100644
+--- a/dist/src-CeKsbNLO.mjs
++++ b/dist/src-CeKsbNLO.mjs
 @@ -1092,11 +1092,7 @@ function build$1() {
  			properties: z.record(z.string(), JSONValueSchema$1).optional(),
  			required: z.array(z.string()).optional()
@@ -186,3 +166,29 @@ diff --git a/dist/src-WCy6ifGf.mjs b/dist/src-WCy6ifGf.mjs
  		toolsListChanged: z.boolean().optional(),
  		promptsListChanged: z.boolean().optional(),
  		resourcesListChanged: z.boolean().optional(),
+diff --git a/dist/src-ohtppAR3.cjs b/dist/src-ohtppAR3.cjs
+index 7d9314447f98b6aea72649b4fed009fd306b8919..a2b326f1588cf97e280a2f7ac11c212db799df5f 100644
+--- a/dist/src-ohtppAR3.cjs
++++ b/dist/src-ohtppAR3.cjs
+@@ -1093,11 +1093,7 @@ function build$1() {
+ 			properties: zod_v4.record(zod_v4.string(), JSONValueSchema$1).optional(),
+ 			required: zod_v4.array(zod_v4.string()).optional()
+ 		}).catchall(zod_v4.unknown()),
+-		outputSchema: zod_v4.object({
+-			type: zod_v4.literal("object"),
+-			properties: zod_v4.record(zod_v4.string(), JSONValueSchema$1).optional(),
+-			required: zod_v4.array(zod_v4.string()).optional()
+-		}).catchall(zod_v4.unknown()).optional(),
++		outputSchema: zod_v4.looseObject({ $schema: zod_v4.string().optional() }).optional(),
+ 		annotations: ToolAnnotationsSchema$1.optional(),
+ 		execution: ToolExecutionSchema$1.optional(),
+ 		_meta: zod_v4.record(zod_v4.string(), zod_v4.unknown()).optional()
+@@ -3063,7 +3059,7 @@ function build() {
+ 	const CompleteRequestSchema$1 = wireRequest("completion/complete", completeParamsShape);
+ 	const DiscoverRequestSchema$1 = wireRequest("server/discover", {});
+ 	/** Anchor SubscriptionFilter (2026-only). */
+-	const SubscriptionFilterSchema$1 = zod_v4.object({
++	const SubscriptionFilterSchema$1 = zod_v4.looseObject({
+ 		toolsListChanged: zod_v4.boolean().optional(),
+ 		promptsListChanged: zod_v4.boolean().optional(),
+ 		resourcesListChanged: zod_v4.boolean().optional(),
