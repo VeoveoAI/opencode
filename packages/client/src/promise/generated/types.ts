@@ -270,6 +270,8 @@ export type PermissionSavedID = string
 
 export type CommandInfo = { name: string; description?: string }
 
+export type SkillMcpOrigin = { type: "mcp"; server: string; uri: string; files: Array<string>; approved: boolean }
+
 export type RpcOutput = { output?: any }
 
 export type PermissionReply = "once" | "always" | "reject"
@@ -427,15 +429,6 @@ export type SessionMessageSkill = {
   skill: SkillID
   name: SkillName
   text: string
-}
-
-export type SkillInfo = {
-  id: SkillID
-  name: SkillName
-  description?: string
-  autoinvoke?: boolean
-  path: AbsolutePath
-  content: string
 }
 
 export type SessionMessageShell = {
@@ -735,6 +728,16 @@ export type PermissionSavedInfo = {
   action: string
   resource: string
   time: { created: number; updated: number }
+}
+
+export type SkillInfo = {
+  id: SkillID
+  name: SkillName
+  description?: string
+  autoinvoke?: boolean
+  path: AbsolutePath
+  content: string
+  origin?: SkillMcpOrigin
 }
 
 export type Pty = {
@@ -2248,6 +2251,7 @@ export type ConfigEntry =
                   codemode?: boolean
                   timeout?: { startup?: number; catalog?: number; execution?: number }
                   protocol?: McpProtocol
+                  skills?: { approved?: Array<string> }
                 }
               | {
                   type: "remote"
@@ -2267,6 +2271,7 @@ export type ConfigEntry =
                   codemode?: boolean
                   timeout?: { startup?: number; catalog?: number; execution?: number }
                   protocol?: McpProtocol
+                  skills?: { approved?: Array<string> }
                 }
           }
         }
@@ -3773,6 +3778,7 @@ export type McpAddInput = {
         readonly codemode?: boolean
         readonly timeout?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
         readonly protocol?: "legacy" | "auto" | "2026-07-28"
+        readonly skills?: { readonly approved?: ReadonlyArray<string> }
       }
     | {
         readonly type: "remote"
@@ -3792,6 +3798,7 @@ export type McpAddInput = {
         readonly codemode?: boolean
         readonly timeout?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
         readonly protocol?: "legacy" | "auto" | "2026-07-28"
+        readonly skills?: { readonly approved?: ReadonlyArray<string> }
       }
 }
 

@@ -15,6 +15,8 @@ import { Mime } from "../mime.js"
 import { Plugin } from "../plugin/service.js"
 import { PluginHooks } from "../plugin/hooks.js"
 import { Skill } from "../skill.js"
+import { Mcp } from "../mcp/index.js"
+import { McpSkill } from "../mcp/skill.js"
 import { SessionBlob } from "./blob.js"
 import { AttachmentError, SkillNotFoundError } from "./error.js"
 import { SessionStored } from "./stored.js"
@@ -67,10 +69,18 @@ export const prepare = Effect.fn("SessionPrompt.prepare")(function* (request: {
         const skill = yield* skillService.get(attachment.id)
         if (!skill) return yield* new SkillNotFoundError({ skill: attachment.id })
         prepared.set(skill.id, skill.name)
+        // The person attaching a skill an MCP server serves approves its load; it is read now, verified.
+        const origin = skill.origin
+        const text = origin
+          ? yield* Effect.gen(function* () {
+              const mcp = yield* Mcp.Service
+              return (yield* McpSkill.prepare(mcp, yield* McpSkill.resolve(mcp, origin))).output
+            }).pipe(Effect.orDie)
+          : (yield* Skill.prepare(fs, skill).pipe(Effect.orDie)).output
         return {
           id: skill.id,
           name: skill.name,
-          text: (yield* Skill.prepare(fs, skill).pipe(Effect.orDie)).output,
+          text,
           mention: attachment.mention,
         }
       }),

@@ -21,6 +21,9 @@ export type EmbeddedSource = Skill.EmbeddedSource
 export const Source = Skill.Source
 export type Source = Skill.Source
 
+export const McpOrigin = Skill.McpOrigin
+export type McpOrigin = Skill.McpOrigin
+
 export const Info = Skill.Info
 export type Info = Skill.Info
 export const ID = Skill.ID
@@ -104,7 +107,8 @@ const layer = Layer.effect(
         list: () => Array.from(editor.skills.values()),
         get: (id) => editor.skills.get(ID.make(id)),
         add: (skill) => {
-          editor.skills.set(skill.id, { ...skill })
+          const { origin, ...rest } = skill
+          editor.skills.set(skill.id, origin ? { ...rest, origin: { ...origin, files: [...origin.files] } } : rest)
         },
         update: (id, update) => {
           const key = ID.make(id)

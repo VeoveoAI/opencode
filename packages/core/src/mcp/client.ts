@@ -45,6 +45,7 @@ import {
   type ToolExecution,
 } from "@modelcontextprotocol/ext-tasks/client"
 import { hasTaskServerCapabilityV2 } from "@modelcontextprotocol/ext-tasks/core/v2"
+import { SkillsClient, type Skill, type SkillFile } from "@modelcontextprotocol/client/ext/skills"
 import { toJsonValue } from "@modelcontextprotocol/ext-tasks/core"
 
 const DEFAULT_STARTUP_TIMEOUT = 30_000
@@ -74,7 +75,12 @@ const isTransient = (error: unknown) =>
     ? error.status === 408 || error.status === 429 || (error.status >= 500 && error.status !== 501)
     : error instanceof TypeError && "code" in error
 
-export type { GetPromptResult, Prompt, ReadResourceResult, Resource, Tool }
+export type { GetPromptResult, Prompt, ReadResourceResult, Resource, SkillFile, Tool }
+/**
+ * A skill entry with its full manifest. Hosts refuse `"dynamic"` skills, whose files are not listed. The SDK
+ * already refuses an entry that names a file outside the skill's directory.
+ */
+export type ListedSkill = Skill & { readonly resources: Exclude<Skill["resources"], "dynamic"> }
 export type ResourceTemplate = ResourceTemplateType
 
 // The era codec is protected; it checks a tools/list result against the exact schema the SDK applies
@@ -135,6 +141,19 @@ export interface ElicitationHandler {
   }) => Effect.Effect<void>
 }
 
+/**
+ * A server's MCP Skills (SEP-2640), through the SDK's `SkillsClient`, which verifies every file it reads
+ * against the skill's entry: listed, its size and digest, and for `SKILL.md` the frontmatter.
+ */
+export interface Skills {
+  /** Every skill the server lists, without `"dynamic"` ones, which hosts refuse. */
+  readonly list: () => Effect.Effect<ListedSkill[], Error>
+  /** The skill whose `SKILL.md` is at `uri`, listed or not. */
+  readonly get: (uri: string) => Effect.Effect<ListedSkill, Error>
+  /** One verified file of `skill`: `ref` is a path relative to its root; the default is its `SKILL.md`. */
+  readonly read: (skill: Skill, ref?: string) => Effect.Effect<SkillFile, Error>
+}
+
 /** Handle over a connected MCP server that keeps the SDK `Client` out of the rest of core. */
 export interface Connection {
   /** True when the connection negotiated revision 2026-07-28 or later; false is the initialize handshake. */
@@ -142,6 +161,8 @@ export interface Connection {
   /** Display title from `serverInfo.title`, when the server provides one. */
   readonly title: string | undefined
   readonly instructions: string | undefined
+  /** Only on a modern connection whose server declares the Skills extension. */
+  readonly skills: Skills | undefined
   readonly tools: () => Effect.Effect<Tool[], Error>
   readonly prompts: () => Effect.Effect<Prompt[], Error>
   readonly resources: () => Effect.Effect<Resource[], Error>
@@ -474,11 +495,49 @@ export const connect = Effect.fnUntraced(function* (
     const advertised = (capability: "tools" | "prompts" | "resources") =>
       Boolean(client.getServerCapabilities()?.[capability])
 
+    // Skills ride on the 2026-07-28 revision: legacy connections get none even from a server that declares them.
+    const skillsClient =
+      client.getProtocolEra() === "modern" ? new SkillsClient(client, { skipInvalid: true }) : undefined
+    const skills: Skills | undefined =
+      skillsClient?.supported === true
+        ? {
+            list: () =>
+              list("list MCP skills", (signal) => skillsClient.list(undefined, { ...catalog, signal })).pipe(
+                Effect.tap((listing) =>
+                  Effect.forEach(
+                    listing.invalid,
+                    (entry) => Effect.logWarning("skipping invalid MCP skill", { server, ...entry }),
+                    { discard: true },
+                  ),
+                ),
+                Effect.tap((listing) =>
+                  Effect.forEach(
+                    listing.skills.filter((skill) => !listed(skill)),
+                    (skill) => Effect.logWarning("skipping dynamic MCP skill", { server, uri: skill.uri }),
+                    { discard: true },
+                  ),
+                ),
+                Effect.map((listing) => listing.skills.filter(listed)),
+              ),
+            get: (uri) =>
+              request("get MCP skill", (signal) => skillsClient.get(uri, { ...catalog, signal })).pipe(
+                Effect.flatMap((result) =>
+                  listed(result.skill)
+                    ? Effect.succeed(result.skill)
+                    : Effect.fail(new Error(`MCP skill ${uri} is dynamic, which is not supported`)),
+                ),
+              ),
+            read: (skill, ref) =>
+              request("read MCP skill file", (signal) => skillsClient.read(skill, ref, { signal, timeout: execution })),
+          }
+        : undefined
+
     // Annotated rather than `satisfies`: the inferred SDK types are cyclic, so declaration emit needs the named type.
     const connection: Connection = {
       modern: client.getProtocolEra() === "modern",
       title: client.getServerVersion()?.title?.trim() || undefined,
       instructions: client.getInstructions()?.trim() || undefined,
+      skills,
       tools: () =>
         advertised("tools")
           ? list("list MCP tools", (signal) => client.listTools(undefined, { ...catalog, signal })).pipe(
@@ -640,6 +699,10 @@ export const connect = Effect.fnUntraced(function* (
     })
   return yield* new ConnectError({ server, message: explain(error) })
 })
+
+function listed(skill: Skill): skill is ListedSkill {
+  return skill.resources !== "dynamic"
+}
 
 // These servers reject any unknown query parameter and have no Code Mode of their own, so adding
 // ?codemode=false only costs a failed request before the retry at the configured URL.

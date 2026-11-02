@@ -23,6 +23,7 @@ import type { McpClient } from "./client.js"
 export const ServerName = Schema.String.pipe(Schema.brand("MCP.ServerName"))
 export type ServerName = typeof ServerName.Type
 export const PromptsChanged = ephemeral({ type: "mcp.prompts.changed", schema: { server: Schema.String } })
+export const SkillsChanged = ephemeral({ type: "mcp.skills.changed", schema: { server: Schema.String } })
 
 export const Status = Mcp.Status
 export type Status = Mcp.Status
@@ -39,6 +40,13 @@ export type ToolResultContent = McpClient.CallToolContent
 export type ToolResult = McpClient.CallToolResult & { readonly server: ServerName; readonly tool: string }
 export type Prompt = McpClient.Prompt & { readonly server: ServerName }
 export type PromptResult = McpClient.GetPromptResult & { readonly server: ServerName; readonly name: string }
+/** An MCP Skills entry tagged with the server that serves it. Never `"dynamic"`: hosts refuse those. */
+export type Skill = McpClient.ListedSkill & {
+  readonly server: ServerName
+  /** The server's configuration pre-approves it: `skills.approved` names its URI or a prefix of it ending in `/`. */
+  readonly approved: boolean
+}
+export type SkillFile = McpClient.SkillFile
 
 export const Resource = Mcp.Resource
 export type Resource = Mcp.Resource
@@ -84,6 +92,7 @@ type ServerEntry = {
   client?: McpClient.Connection
   tools?: ReadonlyArray<Tool>
   prompts?: ReadonlyArray<Prompt>
+  skills?: ReadonlyArray<Skill>
   // Set when a remote server is registered as an OAuth integration; the credential lives in the global store.
   integrationID?: Integration.ID
   registration?: State.Registration
@@ -149,6 +158,18 @@ export interface Interface extends State.Transformable<Editor> {
     readonly name: string
     readonly args?: Record<string, string>
   }) => Effect.Effect<PromptResult | undefined, NotFoundError>
+  /** Every connected server's listed skills; nothing is fetched beyond the entries. */
+  readonly skills: () => Effect.Effect<Skill[]>
+  /** The skill whose `SKILL.md` is at `uri` on `server`: its listed entry, else the server's `skills/get`. */
+  readonly skill: (input: {
+    readonly server: ServerName | string
+    readonly uri: string
+  }) => Effect.Effect<Skill | undefined, NotFoundError | Error>
+  /** One verified file of `skill`, read from the server that serves it and from no other. */
+  readonly readSkill: (input: {
+    readonly skill: Skill
+    readonly path?: string
+  }) => Effect.Effect<SkillFile, NotFoundError | Error>
   readonly resourceCatalog: () => Effect.Effect<ResourceCatalog>
   readonly resources: (input: { readonly server: ServerName | string }) => Effect.Effect<ResourceCatalog, Error>
   readonly readResource: (input: {
@@ -338,6 +359,16 @@ export const layer = (options?: Options) =>
           }),
         )
 
+      // A skills listing failure leaves the server's other capabilities usable; it lists no skills then.
+      const refreshSkills = (name: ServerName, entry: ServerEntry, connection: McpClient.Connection) =>
+        (connection.skills?.list() ?? Effect.succeed([])).pipe(
+          Effect.orElseSucceed(() => []),
+          Effect.map((skills) => {
+            entry.skills = skills.map((skill) => toSkill(name, entry, skill))
+          }),
+          Effect.andThen(bus.publish(SkillsChanged, { server: name })),
+        )
+
       const refreshPrompts = (name: ServerName, entry: ServerEntry, connection: McpClient.Connection) =>
         connection.prompts().pipe(
           Effect.orElseSucceed(() => []),
@@ -445,7 +476,14 @@ export const layer = (options?: Options) =>
           ),
         )
         connection.onPromptsChanged(() => live(refreshPrompts(name, entry, connection)))
-        connection.onResourcesChanged(() => live(bus.publish(McpEvent.ResourcesChanged, { server: name })))
+        // The Skills extension announces a changed catalog with resources/list_changed.
+        connection.onResourcesChanged(() =>
+          live(
+            bus
+              .publish(McpEvent.ResourcesChanged, { server: name })
+              .pipe(Effect.andThen(refreshSkills(name, entry, connection))),
+          ),
+        )
       }
 
       const startServer = (name: ServerName, entry: ServerEntry) =>
@@ -480,6 +518,7 @@ export const layer = (options?: Options) =>
             entry.client = result.value.connection
             entry.tools = result.value.tools.map((tool) => toTool(name, entry, tool))
             entry.prompts = []
+            entry.skills = []
             entry.status = { status: "connected" }
             watch(name, entry, result.value.connection)
             yield* Effect.logInfo("mcp connected", { server: name, tools: entry.tools.length })
@@ -488,6 +527,7 @@ export const layer = (options?: Options) =>
             yield* bus.publish(McpEvent.ResourcesChanged, { server: name })
             yield* bus.publish(McpEvent.StatusChanged, { server: name })
             whenLive(name, entry, result.value.connection)(refreshPrompts(name, entry, result.value.connection))
+            whenLive(name, entry, result.value.connection)(refreshSkills(name, entry, result.value.connection))
             return
           }
           yield* Scope.close(scope, Exit.void)
@@ -511,10 +551,12 @@ export const layer = (options?: Options) =>
         entry.client = undefined
         entry.tools = undefined
         entry.prompts = undefined
+        entry.skills = undefined
         yield* Scope.close(scope, Exit.void)
         yield* bus.publish(McpEvent.ToolsChanged, { server: name })
         yield* bus.publish(McpEvent.ResourcesChanged, { server: name })
         yield* bus.publish(PromptsChanged, { server: name })
+        yield* bus.publish(SkillsChanged, { server: name })
       })
 
       const disposeServer = Effect.fnUntraced(function* (name: ServerName, entry: ServerEntry) {
@@ -877,6 +919,34 @@ export const layer = (options?: Options) =>
           if (!result) return undefined
           return { ...result, server: target.name, name: input.name }
         }),
+        skills: Effect.fn("MCP.skills")(function* () {
+          return Array.from(entries.values())
+            .flatMap((entry) => entry.skills ?? [])
+            .toSorted((a, b) => a.server.localeCompare(b.server) || a.uri.localeCompare(b.uri))
+        }),
+        skill: Effect.fn("MCP.skill")(function* (input) {
+          const target = yield* requireServer(ServerName.make(input.server))
+          yield* target.entry.startup.await
+          const listed = target.entry.skills?.find((skill) => skill.uri === input.uri)
+          if (listed) return listed
+          const client = target.entry.client
+          if (!client?.skills) return undefined
+          const skill = yield* recovering(target.name, target.entry, client, (connection) =>
+            connection.skills ? connection.skills.get(input.uri) : Effect.fail(new Error("MCP skills are unavailable")),
+          )
+          return toSkill(target.name, target.entry, skill)
+        }),
+        readSkill: Effect.fn("MCP.readSkill")(function* (input) {
+          const target = yield* requireServer(input.skill.server)
+          yield* target.entry.startup.await
+          const client = target.entry.client
+          if (!client) return yield* Effect.fail(new Error(unavailable(target.name, target.entry.status)))
+          return yield* recovering(target.name, target.entry, client, (connection) =>
+            connection.skills
+              ? connection.skills.read(input.skill, input.path)
+              : Effect.fail(new Error(`MCP server "${target.name}" no longer serves skills`)),
+          )
+        }),
         resourceCatalog: Effect.fn("MCP.resourceCatalog")(function* () {
           const empty = ResourceCatalog.make({ resources: [], templates: [] })
           const catalogs = yield* Effect.forEach(
@@ -916,6 +986,13 @@ export const layer = (options?: Options) =>
       })
     }),
   )
+
+function toSkill(server: ServerName, entry: ServerEntry, skill: McpClient.ListedSkill): Skill {
+  const approved = (entry.config.skills?.approved ?? []).some((item) =>
+    item.endsWith("/") ? skill.uri.startsWith(item) : skill.uri === item,
+  )
+  return { ...skill, server, approved }
+}
 
 function mergeCatalogs(catalogs: ReadonlyArray<ResourceCatalog>) {
   return ResourceCatalog.make({

@@ -281,6 +281,66 @@ describe("Permission", () => {
     }),
   )
 
+  it.effect("asks for an approval-bound request even when the rules allow everything", () =>
+    Effect.gen(function* () {
+      yield* setup([{ action: "*", resource: "*", effect: "allow" }])
+      const service = yield* Permission.Service
+      const skill = { action: "skill", resources: ["hub:console/watch"] }
+      expect(yield* service.ask(assertion(skill))).toMatchObject({ effect: "allow" })
+      expect(yield* service.ask(assertion({ ...skill, approval: "hub:console/watch@sha256:aa" }))).toMatchObject({
+        effect: "ask",
+      })
+      yield* service.reply({ requestID: Permission.ID.create("per_test"), reply: "reject" }).pipe(Effect.ignore)
+
+      // Only an approval saved for exactly this resource allows it; another file set asks again.
+      const saved = yield* PermissionSaved.Service
+      yield* saved.add({
+        projectID: Project.ID.global,
+        action: "skill",
+        resources: ["hub:console/watch@sha256:aa"],
+      })
+      expect(yield* service.ask(assertion({ ...skill, approval: "hub:console/watch@sha256:aa" }))).toMatchObject({
+        effect: "allow",
+      })
+      expect(yield* service.ask(assertion({ ...skill, approval: "hub:console/watch@sha256:bb" }))).toMatchObject({
+        effect: "ask",
+      })
+      yield* service.reply({ requestID: Permission.ID.create("per_test"), reply: "reject" }).pipe(Effect.ignore)
+
+      // The configured rules can still deny it.
+      yield* setRules([{ action: "skill", resource: "hub:*", effect: "deny" }])
+      expect(yield* service.ask(assertion({ ...skill, approval: "hub:console/watch@sha256:aa" }))).toMatchObject({
+        effect: "deny",
+      })
+    }),
+  )
+
+  it.effect("keeps an approval-bound request pending when always approves another under allow-all rules", () =>
+    Effect.gen(function* () {
+      yield* setup([{ action: "*", resource: "*", effect: "allow" }])
+      const service = yield* Permission.Service
+      const gated = yield* waitForRequest({
+        id: Permission.ID.create("per_gated"),
+        action: "skill",
+        resources: ["hub:console/watch"],
+        approval: "hub:console/watch@sha256:aa",
+        save: ["hub:console/watch@sha256:aa"],
+      })
+      const other = yield* waitForRequest({
+        id: Permission.ID.create("per_other"),
+        action: "skill",
+        resources: ["hub:console/logs"],
+        approval: "hub:console/logs@sha256:cc",
+        save: ["hub:console/logs@sha256:cc"],
+      })
+      yield* service.reply({ requestID: other.request.id, reply: "always" })
+      yield* Fiber.join(other.fiber)
+      expect((yield* service.list()).map((request) => request.id)).toEqual([gated.request.id])
+      yield* service.reply({ requestID: gated.request.id, reply: "once" })
+      yield* Fiber.join(gated.fiber)
+    }),
+  )
+
   it.effect("resolves an asked permission once", () =>
     Effect.gen(function* () {
       yield* setup()
