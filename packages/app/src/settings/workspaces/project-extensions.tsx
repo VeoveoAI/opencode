@@ -29,6 +29,7 @@ import "./project.css"
 type SkillItem = {
   name: string
   path: string
+  origin?: { server: string; approved: boolean }
 }
 
 const skillKey = (item: SkillItem) => `${item.name}\n${item.path}`
@@ -312,7 +313,24 @@ export const ProjectSettingsExtensions: Component<{
   const pluginRows = (items: string[]) => <For each={items}>{(name) => <ExtensionRow icon="cube" name={name} />}</For>
 
   const skillRows = (items: SkillItem[]) => (
-    <For each={items}>{(item) => <ExtensionRow icon="post-skill" name={item.name} />}</For>
+    <For each={items}>
+      {(item) => (
+        <ExtensionRow
+          icon="post-skill"
+          name={item.name}
+          description={
+            item.origin
+              ? language.t(
+                  item.origin.approved ? "settings.extensions.skill.mcp" : "settings.extensions.skill.mcpAsks",
+                  {
+                    server: item.origin.server,
+                  },
+                )
+              : undefined
+          }
+        />
+      )}
+    </For>
   )
 
   return (
