@@ -24,6 +24,8 @@ import { SessionProjector } from "@opencode/core/session/projector"
 import { SessionStore } from "@opencode/core/session/store"
 import { SessionInbox } from "@opencode/core/session/inbox"
 import { Skill } from "@opencode/core/skill"
+import { Mcp } from "@opencode/core/mcp/index"
+import { McpSkill } from "@opencode/core/mcp/skill"
 import { Event } from "@opencode/schema/event"
 import { testEffect } from "./lib/effect"
 import { globalProjectNode } from "./lib/project"
@@ -39,6 +41,24 @@ const info = Skill.Info.make({
   path: AbsolutePath.make(path.resolve("/skills/effect.md")),
   content: "  Use Effect\n",
 })
+// A skill an MCP server serves: the registry entry holds no content, and the stand-in server answers its
+// entry and a verified SKILL.md read with synthetic fixture data.
+const mcpSkill = {
+  uri: "skill://console/watch/SKILL.md",
+  frontmatter: { name: "watch", description: "Watch a branch" },
+  resources: [
+    { uri: "skill://console/watch/SKILL.md", digest: `sha256:${"0".repeat(64)}`, size: 1 },
+    { uri: "skill://console/watch/references/status.md", digest: `sha256:${"1".repeat(64)}`, size: 1 },
+  ],
+  server: Mcp.ServerName.make("hub"),
+  approved: false,
+} satisfies Mcp.Skill
+const mcpInfo = McpSkill.info(mcpSkill)
+const mcp = Layer.mock(Mcp.Service, {
+  skill: () => Effect.succeed(mcpSkill),
+  readSkill: () =>
+    Effect.succeed({ uri: mcpSkill.uri, bytes: new Uint8Array(), verified: true, body: "Watch the branch.\n" }),
+})
 const locations = makeGlobalNode({
   service: LocationServiceMap.Service,
   layer: Layer.effect(
@@ -51,7 +71,10 @@ const locations = makeGlobalNode({
           Layer.effectDiscard(
             Effect.gen(function* () {
               const skills = yield* Skill.Service
-              yield* skills.transform((editor) => editor.add(info))
+              yield* skills.transform((editor) => {
+                editor.add(info)
+                editor.add(mcpInfo)
+              })
               yield* registerIntegrationPolicy({ skill: skills })
             }),
           ).pipe(
@@ -77,6 +100,7 @@ const locations = makeGlobalNode({
             ),
           ),
           Layer.mock(Plugin.Service, { awaitActivation: Effect.void }),
+          mcp,
         ) as unknown as Layer.Layer<LocationServices, FileSystem.DirectoryNotFoundError>,
       { idleTimeToLive: Duration.infinity },
     ),
@@ -223,6 +247,43 @@ describe("Session.skill", () => {
         expect.objectContaining({ id, type: "skill", skill: "effect", name: "Effect", text: info.content }),
       ])
       expect(yield* sessions.inbox(session.id)).toEqual([])
+    }),
+  )
+
+  it.effect("loads an MCP skill the person mentions or invokes, with its origin and files", () =>
+    Effect.gen(function* () {
+      const sessions = yield* Session.Service
+      const database = yield* Database.Service
+      const bus = yield* Bus.Service
+      const session = yield* sessions.create({ location })
+      const id = SessionMessage.ID.make("msg_mcp_skill_attachment")
+      yield* sessions.prompt({
+        id,
+        sessionID: session.id,
+        text: "Apply @hub:console/watch",
+        skills: [{ id: mcpInfo.id, mention: { start: 6, end: 24, text: "@hub:console/watch" } }],
+        resume: false,
+      })
+      yield* SessionInbox.promote(database.db, bus, session.id, "steer")
+      const [message] = yield* sessions.messages({ sessionID: session.id })
+      const attached = message?.type === "user" ? message.skills?.[0]?.text : undefined
+      expect(attached).toContain("Watch the branch.")
+      expect(attached).toContain('served by the MCP server "hub" at skill://console/watch/SKILL.md')
+      expect(attached).toContain("<file>references/status.md</file>")
+
+      yield* sessions.skill({
+        messageID: SessionMessage.ID.make("msg_mcp_skill"),
+        sessionID: session.id,
+        skill: mcpInfo.id,
+        resume: false,
+      })
+      expect((yield* sessions.messages({ sessionID: session.id })).find((item) => item.type === "skill")).toMatchObject(
+        {
+          type: "skill",
+          skill: "hub:console/watch",
+          text: attached,
+        },
+      )
     }),
   )
 })

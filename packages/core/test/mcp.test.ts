@@ -76,6 +76,7 @@ import { Global } from "@opencode/util/global"
 import { isRecord } from "@opencode/util/record"
 import { CrossSpawnSpawner } from "@opencode/util/cross-spawn-spawner"
 import { advance, drain } from "./lib/clock"
+import { skillMarkdown, skillServer } from "./fixture/mcp-skills"
 import { testEffect } from "./lib/effect"
 import { permissionLayer } from "./lib/permission"
 import { registerIntegrationPolicy, setOrganizationPolicy } from "./fixture/policy"
@@ -1700,6 +1701,67 @@ test("settles modern MCP URL elicitations when the user confirms", async () => {
         )
 
         expect(result.structured).toEqual({ action: "accept" })
+      }),
+    ),
+  )
+})
+
+test("lists MCP skills with the server's pre-approval and reloads them when the server announces a change", async () => {
+  await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const skills = {
+          "veoveo/home": { "SKILL.md": skillMarkdown("home"), "references/lore.md": "Lore keeps history." },
+          "console/watch": { "SKILL.md": skillMarkdown("watch") },
+        }
+        const server = yield* skillServer({
+          skills,
+          unlisted: { "console/hidden": { "SKILL.md": skillMarkdown("hidden") } },
+        })
+        const published: string[] = []
+        yield* Effect.gen(function* () {
+          const service = yield* Mcp.Service
+          yield* settled(service)
+          const listed = (count: number) =>
+            service.skills().pipe(
+              Effect.filterOrFail((items) => items.length === count),
+              Effect.retry({ times: 200, schedule: Schedule.spaced("10 millis") }),
+            )
+          expect((yield* listed(2)).map((skill) => [skill.server, skill.uri, skill.approved])).toEqual([
+            ["resources", "skill://console/watch/SKILL.md", false],
+            ["resources", "skill://veoveo/home/SKILL.md", true],
+          ])
+          // Listing reads no file, and an entry that names an exact URI pre-approves that skill alone.
+          expect(server.state.reads).toEqual([])
+          const hidden = yield* service.skill({ server: "resources", uri: "skill://console/hidden/SKILL.md" })
+          expect(hidden).toMatchObject({ server: "resources", approved: true, frontmatter: { name: "hidden" } })
+
+          const home = (yield* service.skills()).find((skill) => skill.frontmatter.name === "home")!
+          expect((yield* service.readSkill({ skill: home })).body).toBe("# home\n\nUse home.\n")
+          expect((yield* service.readSkill({ skill: home, path: "references/lore.md" })).text).toBe("Lore keeps history.")
+
+          // The Skills extension announces a changed catalog with resources/list_changed.
+          yield* Effect.promise(() =>
+            server.change({ ...skills, "console/logs": { "SKILL.md": skillMarkdown("logs") } }),
+          )
+          expect((yield* listed(3)).map((skill) => skill.uri)).toContain("skill://console/logs/SKILL.md")
+          expect(published).toContain(Mcp.SkillsChanged.type)
+        }).pipe(
+          Effect.provide(
+            resourceMcpLayer(
+              new ConfigMCP.Remote({
+                type: "remote",
+                url: server.url,
+                oauth: false,
+                protocol: "2026-07-28",
+                skills: new ConfigMCP.Skills({ approved: ["skill://veoveo/", "skill://console/hidden/SKILL.md"] }),
+              }),
+              undefined,
+              undefined,
+              { published },
+            ),
+          ),
+        )
       }),
     ),
   )

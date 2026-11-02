@@ -67,13 +67,18 @@ The `ed62aad` baseline failures no longer reproduce at `a697f53`: app
 - Native modern MCP Tasks execution in `packages/core/src/mcp/client.ts` and
   `task-client.ts`, tested in `packages/core/test/mcp-tasks.test.ts`.
 - Upstream moved `@modelcontextprotocol/*` to 2.3.1 itself (`096c2ba`); the fork adds
-  only `@modelcontextprotocol/ext-tasks` 0.2.2 to `packages/core`.
-- `patches/@modelcontextprotocol%2Fclient@2.3.1.patch` is shared with upstream. Upstream's
+  `@modelcontextprotocol/ext-tasks` 0.2.2 to `packages/core`, and since MCP Skills (below)
+  takes `client`, `core` and `server` to 2.4.0.
+- `patches/@modelcontextprotocol%2Fclient@2.4.0.patch` is shared with upstream. Upstream's
   hunks (OAuth metadata discovery and authorization URL, loose tool `outputSchema`) stay;
   the fork adds: Streamable HTTP subscriptions close without `notifications/cancelled`, a
   malformed `subscriptions/listen` acknowledgement fails the listen, and the subscription
   filter accepts extension keys such as `taskIds`. On a conflict, merge the hunks; do not
-  take either side whole.
+  take either side whole. At 2.4.0 the hunks sit in `dist/public-*.{mjs,cjs}` (OAuth and
+  `listen`), `dist/src-*.{mjs,cjs}` (the schemas) and `dist/client-*.d.{mts,cts}` (the
+  `listen` comment); the file names carry content hashes, so rebuild the patch with
+  `bun patch @modelcontextprotocol/client@<version>` and `bun patch --commit` on each SDK
+  update.
 - `TaskClient` is the base class of upstream's `ToolCheckingClient`, which drops malformed
   tools from `tools/list`.
 - Task input requests (elicitation) run with the connection's Effect context, as
@@ -81,6 +86,63 @@ The `ed62aad` baseline failures no longer reproduce at `a697f53`: app
   server's Location.
 - On update: if upstream adopts Tasks or a newer SDK, re-check whether the client patch
   is still needed, then rerun `mcp-tasks.test.ts`.
+
+### MCP Skills
+
+The MCP Skills extension (`io.modelcontextprotocol/skills`, SEP-2640) on modern connections:
+a server's skills are OpenCode skills, loaded on demand and verified, with an origin, and a
+skill the installation has not pre-approved asks before it loads and gates code while it is
+active. Upstream has no MCP Skills support.
+
+- SDK: `@modelcontextprotocol/client`, `core` and `server` 2.4.0. `packages/core/src/mcp/client.ts`
+  creates the SDK's `SkillsClient` on a 2026-07-28 connection whose server declares the
+  extension and exposes it as `Connection.skills` (list, get, verified read). Legacy
+  connections get none. `"dynamic"` skills are refused; the SDK refuses entries with files
+  outside the skill's directory and verifies each read's size, digest and `SKILL.md`
+  frontmatter.
+- `packages/core/src/mcp/index.ts` lists each server's skills after connect and again on
+  `resources/list_changed`, the extension's change signal, publishes `mcp.skills.changed`,
+  and serves `skills()`, `skill({server, uri})` (listed entry, else `skills/get`) and
+  `readSkill`. A skill is pre-approved when the server's config `skills.approved` names its
+  URI or a prefix of it ending in `/`.
+- `packages/core/src/plugin/mcp-skill.ts` (`opencode.mcp.skill`): the registry entries,
+  keyed `{server label}:{path}` (`hub:console/watch` for `skill://console/watch/SKILL.md`),
+  never by URI alone; an existing skill with the same ID always wins. `Skill.Info` carries
+  `origin` (`{type: "mcp", server, uri, files, approved}`) and no content; nothing is fetched
+  before a load. The same plugin is the code-execution gate: a `tool` `execute.before`
+  hook asks before `shell`, Code Mode `execute` and `subagent`, each call on its own, while
+  the session's model history since its last compaction holds a skill nobody pre-approved
+  (a `skill` or `skill_file` result whose metadata says `mcp.approved: false`, or such a
+  skill attached to a user prompt). It reads the history, so it holds across a restart.
+- `packages/core/src/mcp/skill.ts`: IDs, the file-set fingerprint (SHA-256 over every
+  file's URI, digest and size), approval, and the model output (the verified body, the
+  origin and the manifest's files).
+- Approval: `Permission.assert` takes `approval`, a resource the request is bound to. The
+  configured rules can still deny it but not allow it, so only an approval saved for that
+  exact resource, or the person's reply, lets it through, even under the default allow-all
+  agent. A skill nobody pre-approved asks with `approval: "{id}@sha256:{fingerprint}"` and
+  saves that, so a changed file set asks again; the gate's requests carry a per-call
+  `approval` and save nothing. A pending request keeps its `approval` when an "always"
+  reply re-evaluates the others. A person attaching an MCP skill to a prompt approves its
+  load. The app's own auto-approve setting, when a person turns it on, answers these too.
+- Tools: `skill` also takes `{server, uri}` for a skill an instruction names by URI;
+  `skill_file` (`packages/core/src/tool/plugin/skill-file.ts`) reads one file the manifest
+  lists, from the skill's own server, verified, and only for a skill loaded in the session
+  with the same file set (or attached by the person).
+- Origin: `<available_skills>` gives each MCP skill an `<origin>` line; the app's skill lists
+  (`settings/providers/extensions.tsx`, `settings/workspaces/project-extensions.tsx`) say
+  which server a skill comes from and whether it asks before loading. MCP instructions show
+  for a server that serves only skills, without the Code Mode tools hint.
+- Schema and client: `Skill.McpOrigin` and `Mcp.SkillsConfig` in `packages/schema`; the
+  client is regenerated.
+- Tests: `packages/core/test/mcp-skills.test.ts` against a 2.4.0 `SkillsExtension` fixture
+  (`test/fixture/mcp-skills.ts`) over `createMcpHandler`; "lists MCP skills with the
+  server's pre-approval…" in `test/mcp.test.ts`; the `approval` cases in
+  `test/permission.test.ts`; the skills-only server in `test/mcp-instructions.test.ts`.
+- The Computer's `opencode.json` sets the pre-approval on its Hub server, for example
+  `"skills": {"approved": ["skill://veoveo/", "skill://console/", "skill://artifact/",
+  "skill://media/", "skill://embedding/"]}` under `mcp.servers.hub`.
+- On update: if upstream adds MCP Skills, compare and drop ours; rerun the tests above.
 
 ### Reopened MCP List-Changed Subscription (`d8cf312`)
 
@@ -181,6 +243,8 @@ These live in `veoveo-template-installation/computer/opencode.json`, not in this
 - The same list removes `opencode.provider.ollama`, `opencode.provider.lmstudio` and
   `opencode.provider.vllm`, which otherwise probe loopback model servers every 30 s.
 - `"snapshots": false` turns off turn snapshots.
+- `mcp.servers.hub.skills.approved` pre-approves the MCP skills of the Hub's own
+  `skill://veoveo/` and the native servers; see "MCP Skills".
 
 On update: confirm the IDs `opencode.vcs.git`/`opencode.vcs.hg` (`packages/core/src/plugin/vcs/`),
 the three provider IDs (`packages/core/src/plugin/provider/`) and the `snapshots` key

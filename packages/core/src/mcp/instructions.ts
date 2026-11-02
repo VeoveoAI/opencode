@@ -5,6 +5,7 @@ import { Context, Effect, Layer, Schema } from "effect"
 import { Permission } from "../permission.js"
 import { McpTool } from "../tool/mcp.js"
 import { Mcp } from "./index.js"
+import { McpSkill } from "./skill.js"
 import { Instructions } from "../instructions/index.js"
 
 const Summary = Schema.Struct({
@@ -67,23 +68,28 @@ export const layer = Layer.effect(
               removed: () => "MCP server instructions are no longer available.",
             },
           })
-        const [instructions, tools] = yield* Effect.all([mcp.instructions(), mcp.tools()], {
+        const [instructions, tools, skills] = yield* Effect.all([mcp.instructions(), mcp.tools(), mcp.skills()], {
           concurrency: "unbounded",
         })
         const canExecute = Permission.evaluate("execute", "*", permissions).effect !== "deny"
-        // Instructions are useful only when this Session can reach at least one server tool.
+        // Instructions are useful only when this Session can reach at least one server tool or skill; a server
+        // that serves only skills points at them from its instructions.
         const visible = instructions
           .flatMap((item) => {
             const owned = tools.filter((tool) => tool.server === item.server)
-            // Without execute, Code Mode server tools are exposed directly.
-            const codemode = canExecute && owned[0]?.codemode !== false
-            if (
-              !owned.some(
+            // Without execute, Code Mode server tools are exposed directly. A server without tools has no hint.
+            const codemode = canExecute && owned.length > 0 && owned[0]?.codemode !== false
+            const reachable =
+              owned.some(
                 (tool) =>
                   Permission.evaluate(McpTool.name(tool.server, tool.name), "*", permissions).effect !== "deny",
+              ) ||
+              skills.some(
+                (skill) =>
+                  skill.server === item.server &&
+                  Permission.evaluate("skill", McpSkill.id(skill.server, skill.uri), permissions).effect !== "deny",
               )
-            )
-              return []
+            if (!reachable) return []
             return [
               codemode
                 ? { server: item.server, instructions: item.instructions }

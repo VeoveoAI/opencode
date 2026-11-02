@@ -14,12 +14,26 @@ const schema = { type: "object" as const }
 const tool = (server: string, name = "search") =>
   ({ server: Mcp.ServerName.make(server), name, inputSchema: schema }) satisfies Mcp.Tool
 
-const layer = (catalog: () => Mcp.ServerInstructions[], tools: () => Mcp.Tool[]) =>
+const skill = (server: string, uri: string) =>
+  ({
+    server: Mcp.ServerName.make(server),
+    uri,
+    frontmatter: { name: "watch", description: "Watch a branch" },
+    resources: [],
+    approved: false,
+  }) satisfies Mcp.Skill
+
+const layer = (
+  catalog: () => Mcp.ServerInstructions[],
+  tools: () => Mcp.Tool[],
+  skills: () => Mcp.Skill[] = () => [],
+) =>
   AppNodeBuilder.build(McpInstructions.node, [
     Mcp.node.replace(
       Layer.mock(Mcp.Service, {
         instructions: () => Effect.succeed(catalog()),
         tools: () => Effect.succeed(tools()),
+        skills: () => Effect.succeed(skills()),
       }),
     ),
   ])
@@ -60,6 +74,37 @@ describe("McpInstructions", () => {
             instructions("alpha", "Alpha line one\nAlpha line two"),
           ],
           () => [tool("alpha"), tool("alpha", "restricted"), tool("beta"), tool("hidden")],
+        ),
+      ),
+    ),
+  )
+
+  it.effect("renders instructions for a server that serves only skills, without a tools hint", () =>
+    Effect.gen(function* () {
+      const service = yield* McpInstructions.Service
+      const generation = yield* service
+        .load([{ action: "skill", resource: "denied:*", effect: "deny" }])
+        .pipe(Effect.flatMap(readInitial))
+
+      expect(generation.text).toBe(
+        [
+          "<mcp_instructions>",
+          '  <server name="guide">',
+          "    Its skill says how: skill://guide/watch/SKILL.md.",
+          "  </server>",
+          "</mcp_instructions>",
+        ].join("\n"),
+      )
+    }).pipe(
+      Effect.provide(
+        layer(
+          () => [
+            instructions("guide", "Its skill says how: skill://guide/watch/SKILL.md."),
+            instructions("denied", "Only a denied skill"),
+            instructions("silent", "Neither tools nor skills"),
+          ],
+          () => [],
+          () => [skill("guide", "skill://guide/watch/SKILL.md"), skill("denied", "skill://denied/watch/SKILL.md")],
         ),
       ),
     ),

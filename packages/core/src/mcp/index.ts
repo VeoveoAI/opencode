@@ -47,6 +47,7 @@ import { McpPool } from "./pool.js"
 export const ServerName = Schema.String.pipe(Schema.brand("MCP.ServerName"))
 export type ServerName = typeof ServerName.Type
 export const PromptsChanged = ephemeral({ type: "mcp.prompts.changed", schema: { server: Schema.String } })
+export const SkillsChanged = ephemeral({ type: "mcp.skills.changed", schema: { server: Schema.String } })
 
 export const Status = Mcp.Status
 export type Status = Mcp.Status
@@ -63,6 +64,13 @@ export type ToolResultContent = McpClient.CallToolContent
 export type ToolResult = McpClient.CallToolResult
 export type Prompt = McpClient.Prompt & { readonly server: ServerName }
 export type PromptResult = McpClient.GetPromptResult
+/** An MCP Skills entry tagged with the server that serves it. Never `"dynamic"`: hosts refuse those. */
+export type Skill = McpClient.ListedSkill & {
+  readonly server: ServerName
+  /** The server's configuration pre-approves it: `skills.approved` names its URI or a prefix of it ending in `/`. */
+  readonly approved: boolean
+}
+export type SkillFile = McpClient.SkillFile
 
 export const Resource = Mcp.Resource
 export type Resource = Mcp.Resource
@@ -134,7 +142,12 @@ const FALLBACK_LIST_TIMEOUT = "5 seconds"
 const GLOBAL_ELICITATION_SESSION_ID = "global"
 const URL_ELICITATION_FIELD_KEY = "elicitation"
 
-const changes = { tools: McpEvent.ToolsChanged, resources: McpEvent.ResourcesChanged, prompts: PromptsChanged }
+const changes = {
+  tools: McpEvent.ToolsChanged,
+  resources: McpEvent.ResourcesChanged,
+  prompts: PromptsChanged,
+  skills: SkillsChanged,
+}
 
 // A broken, silent or closed event stream reopens after a delay growing from a second to this cap.
 const EVENT_REOPEN = Schedule.min([Schedule.exponential("1 second"), Schedule.spaced("30 seconds")])
@@ -188,6 +201,18 @@ export interface Interface extends State.Transformable<Editor> {
     readonly name: string
     readonly args?: Record<string, string>
   }) => Effect.Effect<PromptResult | undefined, NotFoundError>
+  /** Every connected server's listed skills; nothing is fetched beyond the entries. */
+  readonly skills: () => Effect.Effect<Skill[]>
+  /** The skill whose `SKILL.md` is at `uri` on `server`: its listed entry, else the server's `skills/get`. */
+  readonly skill: (input: {
+    readonly server: ServerName | string
+    readonly uri: string
+  }) => Effect.Effect<Skill | undefined, NotFoundError | Error>
+  /** One verified file of `skill`, read from the server that serves it and from no other. */
+  readonly readSkill: (input: {
+    readonly skill: Skill
+    readonly path?: string
+  }) => Effect.Effect<SkillFile, NotFoundError | Error>
   readonly resourceCatalog: () => Effect.Effect<ResourceCatalog>
   readonly resources: (input: { readonly server: ServerName | string }) => Effect.Effect<ResourceCatalog, Error>
   readonly readResource: (input: {
@@ -619,6 +644,7 @@ export const layer = (options?: Options) =>
                 yield* bus.publish(McpEvent.ToolsChanged, { server: name })
                 yield* bus.publish(McpEvent.ResourcesChanged, { server: name })
                 yield* bus.publish(PromptsChanged, { server: name })
+                yield* bus.publish(SkillsChanged, { server: name })
                 yield* bus.publish(McpEvent.StatusChanged, { server: name })
               }),
               failed: (failure) =>
@@ -1028,6 +1054,31 @@ export const layer = (options?: Options) =>
             .recovering(target.client, (connection) => connection.prompt({ name: input.name, args: input.args }))
             .pipe(Effect.orElseSucceed(() => undefined))
         }),
+        skills: Effect.fn("MCP.skills")(function* () {
+          return Array.from(entries)
+            .flatMap(([server, entry]) => (entry.connection.skills ?? []).map((skill) => toSkill(server, entry, skill)))
+            .toSorted((a, b) => a.server.localeCompare(b.server) || a.uri.localeCompare(b.uri))
+        }),
+        skill: Effect.fn("MCP.skill")(function* (input) {
+          const name = ServerName.make(input.server)
+          const target = yield* connected(name)
+          const listed = target.entry.connection.skills?.find((skill) => skill.uri === input.uri)
+          if (listed) return toSkill(name, target.entry, listed)
+          if (!target.client?.skills) return undefined
+          const skill = yield* target.entry.connection.recovering(target.client, (connection) =>
+            connection.skills ? connection.skills.get(input.uri) : Effect.fail(new Error("MCP skills are unavailable")),
+          )
+          return toSkill(name, target.entry, skill)
+        }),
+        readSkill: Effect.fn("MCP.readSkill")(function* (input) {
+          const target = yield* connected(input.skill.server)
+          if (!target.client) return yield* Effect.fail(new Error(unavailable(input.skill.server, target.entry.status)))
+          return yield* target.entry.connection.recovering(target.client, (connection) =>
+            connection.skills
+              ? connection.skills.read(input.skill, input.path)
+              : Effect.fail(new Error(`MCP server "${input.skill.server}" no longer serves skills`)),
+          )
+        }),
         resourceCatalog: Effect.fn("MCP.resourceCatalog")(function* () {
           const empty = ResourceCatalog.make({ resources: [], templates: [] })
           const catalogs = yield* Effect.forEach(
@@ -1107,6 +1158,13 @@ export const layer = (options?: Options) =>
       })
     }),
   )
+
+function toSkill(server: ServerName, entry: ServerEntry, skill: McpClient.ListedSkill): Skill {
+  const approved = (entry.config.skills?.approved ?? []).some((item) =>
+    item.endsWith("/") ? skill.uri.startsWith(item) : skill.uri === item,
+  )
+  return { ...skill, server, approved }
+}
 
 function mergeCatalogs(catalogs: ReadonlyArray<ResourceCatalog>) {
   return ResourceCatalog.make({

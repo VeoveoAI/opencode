@@ -10,6 +10,8 @@ const Summary = Schema.Struct({
   id: Skill.ID,
   name: Skill.Name,
   description: Schema.String,
+  /** For a skill an MCP server serves: the server, the skill's URI and whether the installation pre-approved it. */
+  origin: Schema.optionalKey(Schema.String),
 })
 type Summary = typeof Summary.Type
 
@@ -19,6 +21,7 @@ const entries = (skills: ReadonlyArray<Summary>) =>
     `    <id>${skill.id}</id>`,
     `    <name>${skill.name}</name>`,
     `    <description>${skill.description}</description>`,
+    ...(skill.origin === undefined ? [] : [`    <origin>${skill.origin}</origin>`]),
     "  </skill>",
   ])
 
@@ -34,7 +37,8 @@ const render = (skills: ReadonlyArray<Summary>) =>
 
 const update = Instructions.listUpdate<Summary>({
   key: (skill) => skill.id,
-  changed: (before, after) => before.name !== after.name || before.description !== after.description,
+  changed: (before, after) =>
+    before.name !== after.name || before.description !== after.description || before.origin !== after.origin,
   entries,
   render,
   text: {
@@ -44,6 +48,9 @@ const update = Instructions.listUpdate<Summary>({
     removed: (ids) => `The following skill IDs are no longer available and must not be used: ${ids}.`,
   },
 })
+
+const origin = (value: Skill.McpOrigin) =>
+  `MCP server "${value.server}", ${value.uri}${value.approved ? ", pre-approved by the installation" : ", not pre-approved: loading it asks the person"}`
 
 export interface Interface {
   /** Lists skills the given ruleset does not deny; callers pass the merged agent and Session permissions. */
@@ -63,7 +70,14 @@ const layer = Layer.effect(
           .flatMap((skill) =>
             skill.description === undefined || skill.autoinvoke === false
               ? []
-              : [{ id: skill.id, name: skill.name, description: skill.description }],
+              : [
+                  {
+                    id: skill.id,
+                    name: skill.name,
+                    description: skill.description,
+                    ...(skill.origin ? { origin: origin(skill.origin) } : {}),
+                  },
+                ],
           )
           .toSorted((a, b) => a.id.localeCompare(b.id))
         return Instructions.make<ReadonlyArray<Summary>>({

@@ -10,8 +10,8 @@ import type { McpClient } from "./client.js"
 
 export type Failure = Extract<Mcp.Status, { readonly status: "failed" | "needs_auth" }>
 
-/** A catalog the server can change: its tools, prompts or resources. */
-export type Kind = "tools" | "prompts" | "resources"
+/** A catalog the server can change: its tools, prompts, resources or MCP skills. */
+export type Kind = "tools" | "prompts" | "resources" | "skills"
 
 // Unshared connections to one remote endpoint, from any number of Locations, take turns at their
 // handshake so the endpoint does not receive a startup burst.
@@ -82,6 +82,8 @@ export interface Connection {
   /** The server's tool list as listed. Each refresh replaces the array. */
   readonly tools: ReadonlyArray<McpClient.Tool> | undefined
   readonly prompts: ReadonlyArray<McpClient.Prompt> | undefined
+  /** The server's MCP skills as listed; none for a server or connection without the Skills extension. */
+  readonly skills: ReadonlyArray<McpClient.ListedSkill> | undefined
   /** Connects and lists tools; a failure is reported through `failed`. */
   readonly start: Effect.Effect<void>
   readonly stop: Effect.Effect<void>
@@ -102,6 +104,7 @@ export function make(input: Input): Connection {
     client?: McpClient.Connection
     tools?: ReadonlyArray<McpClient.Tool>
     prompts?: ReadonlyArray<McpClient.Prompt>
+    skills?: ReadonlyArray<McpClient.ListedSkill>
   } = {}
 
   // Runs a connection callback under the lock, dropping it if the connection is no longer the live
@@ -126,6 +129,16 @@ export function make(input: Input): Connection {
         state.prompts = prompts
       }),
       Effect.andThen(input.events.changed("prompts")),
+    )
+
+  // A skills listing failure leaves the server's other capabilities usable; it lists no skills then.
+  const refreshSkills = (client: McpClient.Connection) =>
+    (client.skills?.list() ?? Effect.succeed([])).pipe(
+      Effect.orElseSucceed(() => []),
+      Effect.map((skills) => {
+        state.skills = skills
+      }),
+      Effect.andThen(input.events.changed("skills")),
     )
 
   // Re-establishes a connection whose HTTP session the server dropped, unless another path already
@@ -158,7 +171,8 @@ export function make(input: Input): Connection {
     client.onSessionExpired(() => input.fork(recover(client)))
     client.onToolsChanged(() => live(refreshTools(client).pipe(Effect.andThen(input.events.changed("tools")))))
     client.onPromptsChanged(() => live(refreshPrompts(client)))
-    client.onResourcesChanged(() => live(input.events.changed("resources")))
+    // The Skills extension announces a changed catalog with resources/list_changed.
+    client.onResourcesChanged(() => live(input.events.changed("resources").pipe(Effect.andThen(refreshSkills(client)))))
   }
 
   const start: Effect.Effect<void> = Effect.suspend(() =>
@@ -209,9 +223,11 @@ export function make(input: Input): Connection {
         state.client = result.value.client
         state.tools = result.value.tools
         state.prompts = []
+        state.skills = []
         watch(result.value.client)
         yield* input.events.connected
         whenLive(result.value.client)(refreshPrompts(result.value.client))
+        whenLive(result.value.client)(refreshSkills(result.value.client))
         return
       }
       yield* Scope.close(scope, Exit.void)
@@ -236,10 +252,12 @@ export function make(input: Input): Connection {
     state.client = undefined
     state.tools = undefined
     state.prompts = undefined
+    state.skills = undefined
     yield* Scope.close(scope, Exit.void)
     yield* input.events.changed("tools")
     yield* input.events.changed("resources")
     yield* input.events.changed("prompts")
+    yield* input.events.changed("skills")
   })
 
   return {
@@ -251,6 +269,9 @@ export function make(input: Input): Connection {
     },
     get prompts() {
       return state.prompts
+    },
+    get skills() {
+      return state.skills
     },
     start,
     stop,
