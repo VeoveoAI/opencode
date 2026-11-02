@@ -134,7 +134,7 @@ active. Upstream has no MCP Skills support.
   which server a skill comes from and whether it asks before loading. MCP instructions show
   for a server that serves only skills, without the Code Mode tools hint.
 - Schema and client: `Skill.McpOrigin` and `Mcp.SkillsConfig` in `packages/schema`; the
-  client is regenerated.
+  client and `packages/protocol/openapi.json` are regenerated (CI's `check:generated`).
 - Tests: `packages/core/test/mcp-skills.test.ts` against a 2.4.0 `SkillsExtension` fixture
   (`test/fixture/mcp-skills.ts`) over `createMcpHandler`; "lists MCP skills with the
   server's pre-approval…" in `test/mcp.test.ts`; the `approval` cases in
