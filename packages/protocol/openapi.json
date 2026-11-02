@@ -17654,6 +17654,18 @@
           },
           "protocol": {
             "$ref": "#/components/schemas/Mcp.Protocol"
+          },
+          "skills": {
+            "type": "object",
+            "properties": {
+              "approved": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false
           }
         },
         "required": ["type", "command"],
@@ -17743,6 +17755,18 @@
           },
           "protocol": {
             "$ref": "#/components/schemas/Mcp.Protocol"
+          },
+          "skills": {
+            "type": "object",
+            "properties": {
+              "approved": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false
           }
         },
         "required": ["type", "url"],
@@ -21367,9 +21391,38 @@
           },
           "content": {
             "type": "string"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/Skill.McpOrigin"
           }
         },
         "required": ["id", "name", "path", "content"],
+        "additionalProperties": false
+      },
+      "Skill.McpOrigin": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": ["mcp"]
+          },
+          "server": {
+            "type": "string"
+          },
+          "uri": {
+            "type": "string"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "approved": {
+            "type": "boolean"
+          }
+        },
+        "required": ["type", "server", "uri", "files", "approved"],
         "additionalProperties": false
       },
       "Skill.Name": {
