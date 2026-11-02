@@ -1036,6 +1036,8 @@ export const dict = {
   "project.browse.back": "Back to projects",
   "project.browse.newSession": "New session here",
   "project.browse.partial": "Some sessions couldn’t be loaded",
+  "settings.extensions.skill.mcp": "From the MCP server {{server}}",
+  "settings.extensions.skill.mcpAsks": "From the MCP server {{server}}, asks before it loads",
   "project.settings.title": "Edit project",
   "project.settings.autoAccept.description": "Approve this project's permission requests without asking",
   "project.settings.autoAccept.default.on": "Use default (On)",

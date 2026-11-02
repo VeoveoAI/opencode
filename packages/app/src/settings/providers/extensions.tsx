@@ -403,6 +403,18 @@ export const SettingsExtensions: Component<{
                           >
                             {(href) => <ConsoleName name={skill.name} href={href()} />}
                           </Show>
+                          <Show when={skill.origin}>
+                            {(origin) => (
+                              <span class="text-11-regular text-v2-text-text-muted truncate">
+                                {language.t(
+                                  origin().approved
+                                    ? "settings.extensions.skill.mcp"
+                                    : "settings.extensions.skill.mcpAsks",
+                                  { server: origin().server },
+                                )}
+                              </span>
+                            )}
+                          </Show>
                         </div>
                       </div>
                     )

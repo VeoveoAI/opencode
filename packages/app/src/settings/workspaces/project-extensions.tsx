@@ -35,6 +35,7 @@ type SkillItem = {
   id: string
   name: string
   path: string
+  origin?: { server: string; approved: boolean }
 }
 
 const skillKey = (item: SkillItem) => `${item.name}\n${item.path}`
@@ -424,7 +425,23 @@ export const ProjectSettingsExtensions: Component<{
 
   const skillRows = (items: SkillItem[]) => (
     <For each={items}>
-      {(item) => <ExtensionRow icon="post-skill" name={item.name} console={sources.skill(item)} />}
+      {(item) => (
+        <ExtensionRow
+          icon="post-skill"
+          name={item.name}
+          console={sources.skill(item)}
+          description={
+            item.origin
+              ? language.t(
+                  item.origin.approved ? "settings.extensions.skill.mcp" : "settings.extensions.skill.mcpAsks",
+                  {
+                    server: item.origin.server,
+                  },
+                )
+              : undefined
+          }
+        />
+      )}
     </For>
   )
 
