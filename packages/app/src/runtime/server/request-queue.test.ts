@@ -163,10 +163,12 @@ describe("createRequestQueue", () => {
 
   test("keeps prefixed event streams outside the request budget", async () => {
     const input = setup({ limit: 1, baseUrl: () => "http://server/computer" })
+
     const responses = [
       input.queue.fetch("http://server/computer/api/session"),
       input.queue.fetch("http://server/computer/api/event"),
     ]
+
     await input.settle()
     expect(input.pending.map((item) => new URL(item.url).pathname).toSorted()).toEqual([
       "/computer/api/event",

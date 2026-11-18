@@ -235,7 +235,6 @@ function setup() {
           const timelineActions = createTimelineActions(
             { sessionID: source.identity.sessionID, isChild: () => !!source.data.parentID() },
             {
-              revert: () => {},
               fork: () => {},
               chooseModel: () => {},
               openAttachment: () => {},
@@ -249,7 +248,7 @@ function setup() {
 
           createComputed(() => {
             const status = timelineActions.pending?.status("msg")
-            actions[view] = [...(actions[view] ?? []), timelineActions.revert ? `root ${status}` : "child"]
+            actions[view] = [...(actions[view] ?? []), timelineActions.fork ? `root ${status}` : "child"]
           })
           views.set(id, { active, messages: source.history.messages, element })
           onCleanup(() => disposed.push(id))
