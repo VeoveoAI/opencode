@@ -1,16 +1,17 @@
 # VeoveoAI Fork
 
 This fork carries Veoveo changes on `main` over upstream OpenCode
-(`upstream` = `https://github.com/anomalyco/opencode`, branch `dev`).
+(`upstream` = `https://github.com/anomalyco/opencode`, branch `dev`, release tags `vX.Y.Z`).
 
-- Current upstream base: `a697f53` (2026-10-26), after upstream merged its 2.0 line and
-  beta into `dev`. Previous base: `63c1a27` (2026-10-17); see "Update Log".
+- Current upstream base: `c0ad18b` (release `v2.3.2`, 2026-11-18). Release commits are made
+  on a release line and are not ancestors of `upstream/dev`. Previous base: `a697f53`
+  (2026-10-26, `dev` after the 2.0 merge); see "Update Log".
 - Update this file whenever a fork change is added, changed or retired.
 
 ## Updating To Latest Upstream
 
-1. Fetch `upstream` and replay the Veoveo changes below onto `upstream/dev` in a new
-   worktree branch.
+1. Fetch `upstream` with tags and replay the Veoveo changes below onto the upstream release
+   tag being adopted (or `upstream/dev` when no release is chosen) in a new worktree branch.
 2. For each item, first check whether upstream now provides equivalent behavior. If
    it does, drop our change and record that here.
 3. Resolve conflicts by intent: keep what is listed under "Carried", keep removed what
@@ -20,23 +21,22 @@ This fork carries Veoveo changes on `main` over upstream OpenCode
    `bun run typecheck:tsc`, which CI uses and which wins when the two disagree).
 5. Update the upstream base SHA above.
 
-Known test failures at `a697f53`, unrelated to fork changes:
+Known test failures at `c0ad18b` (`v2.3.2`), unrelated to fork changes:
 
 - cli: `test/stats.test.ts` ("uses the OpenCode palette in color mode") fails when the
   calling terminal sets `COLORFGBG` (the Mac's terminal sets `15;0`); it passes under
   `env -u COLORFGBG`.
-- tui: `test/component/go-upsell-art.test.tsx` ("the art stops every frame when hidden,
-  closed, or still, …") fails on every run.
-- core: 7 shell tests on the Mac, in `test/tool-shell.test.ts` (ShellTool "conditional
-  process substitution" and "compound syntax approval compatibility") and
-  `test/shell-scan/compound-parity.test.ts` ("real-shell compound syntax"); the Mac's
-  `/bin/bash` is 3.2.57.
+- core: 3 shell tests on the Mac, in `test/tool-shell.test.ts` (ShellTool "conditional
+  process substitution": "conditional substitutions respect once" and "… respect always")
+  and `test/shell-scan/compound-parity.test.ts` ("real-shell compound syntax", the bash
+  `case` inside `$(…)` case); the Mac's `/bin/bash` is 3.2.57.
+- core: `test/sqlite-node.test.ts` ("node sqlite client > boots migrations, …") under the
+  Mac's Node 23.11.0, whose `node:sqlite` has no `statement.setReturnArrays`.
 
-Each fails the same way on an unmodified `a697f53` checkout.
+Each fails the same way on an unmodified `c0ad18b` checkout.
 
-The `ed62aad` baseline failures no longer reproduce at `a697f53`: app
-`bootstrap.test.ts` passes, and so do tui `test/plugin-source.test.ts` and
-`test/plugin-keymap.test.tsx`.
+The `a697f53` tui failure `test/component/go-upsell-art.test.tsx` no longer reproduces at
+`c0ad18b`, and four of the seven Mac shell failures are gone.
 
 ## Toolchain
 
@@ -62,47 +62,56 @@ The `ed62aad` baseline failures no longer reproduce at `a697f53`: app
 
 ## Carried
 
-### MCP Tasks (`46b2429`, `7b12c60`)
+### MCP Tasks (`13a0c27`, `50d6165`)
 
 - Native modern MCP Tasks execution in `packages/core/src/mcp/client.ts` and
   `task-client.ts`, tested in `packages/core/test/mcp-tasks.test.ts`.
-- Upstream moved `@modelcontextprotocol/*` to 2.3.1 itself (`096c2ba`); the fork adds
-  `@modelcontextprotocol/ext-tasks` 0.2.2 to `packages/core`, and since MCP Skills (below)
-  takes `client`, `core` and `server` to 2.4.0.
+- Upstream is at `@modelcontextprotocol/client`, `core` and `server` 2.4.0 itself
+  (`5b6f8d1`); the fork adds `@modelcontextprotocol/ext-tasks` 0.2.2 to `packages/core`.
 - `patches/@modelcontextprotocol%2Fclient@2.4.0.patch` is shared with upstream. Upstream's
-  hunks (OAuth metadata discovery and authorization URL, loose tool `outputSchema`) stay;
-  the fork adds: Streamable HTTP subscriptions close without `notifications/cancelled`, a
-  malformed `subscriptions/listen` acknowledgement fails the listen, and the subscription
-  filter accepts extension keys such as `taskIds`. On a conflict, merge the hunks; do not
-  take either side whole. At 2.4.0 the hunks sit in `dist/public-*.{mjs,cjs}` (OAuth and
-  `listen`), `dist/src-*.{mjs,cjs}` (the schemas) and `dist/client-*.d.{mts,cts}` (the
-  `listen` comment); the file names carry content hashes, so rebuild the patch with
-  `bun patch @modelcontextprotocol/client@<version>` and `bun patch --commit` on each SDK
-  update.
-- `TaskClient` is the base class of upstream's `ToolCheckingClient`, which drops malformed
-  tools from `tools/list`.
-- Task input requests (elicitation) run with the connection's Effect context, as
-  upstream's ordinary elicitation does since `889abb4`, so their form events keep the
-  server's Location.
+  hunks stay: OAuth metadata discovery and authorization URL, the input-required flow's
+  `mcpReq.origin`, unchecked `tools/list` entries (`z.unknown()`), `Mcp-Name` sources for
+  `events/*`, an `Infinity` request timeout and `onRequestId`. The fork adds: Streamable HTTP
+  subscriptions close without `notifications/cancelled`, a malformed `subscriptions/listen`
+  acknowledgement fails the listen, and the subscription filter accepts extension keys such
+  as `taskIds`. On a conflict, merge the hunks; do not take either side whole. At 2.4.0 the
+  fork's hunks sit in `dist/public-*.{mjs,cjs}` (`listen`), `dist/src-*.{mjs,cjs}` (the
+  subscription filter schema) and `dist/client-*.d.{mts,cts}` (the `listen` comment); the
+  file names carry content hashes, so rebuild the patch with
+  `bun patch @modelcontextprotocol/client@<version>`, apply the fork's hunks to the folder it
+  names, and `bun patch --commit <folder>`.
+- The connection's SDK client is a `TaskClient`. Upstream checks listed tools itself
+  (`4228763`) and keeps the checked definitions; a Tasks call takes its declaration from that
+  list (relisting once for a name it does not hold; a tool that is still unlisted, or one that
+  mirrors arguments into `Mcp-Param-*` headers, takes upstream's ordinary call).
+- Like an ordinary call since upstream `10bc5cb`, a Task result is not checked against the
+  tool's output schema: a completed call that breaks its own schema is still its result.
+- Task input requests (elicitation) run with the connection's Effect context, and a call
+  brings its own elicitation handler as the ext-tasks application context, as upstream's
+  ordinary requests do through `PerRequest.elicitation` on pooled connections (`33d52e6`).
 - On update: if upstream adopts Tasks or a newer SDK, re-check whether the client patch
   is still needed, then rerun `mcp-tasks.test.ts`.
 
-### MCP Skills (`ce26ae7`, `c1bdaf4`, `e061f78`)
+### MCP Skills (`e282b7a`, `9d3a308`, `d2dda17`)
 
 The MCP Skills extension (`io.modelcontextprotocol/skills`, SEP-2640) on modern connections:
 a server's skills are OpenCode skills, loaded on demand and verified, with an origin, and a
 skill the installation has not pre-approved asks before it loads and gates code while it is
 active. Upstream has no MCP Skills support.
 
-- SDK: `@modelcontextprotocol/client`, `core` and `server` 2.4.0. `packages/core/src/mcp/client.ts`
+- SDK: `@modelcontextprotocol/client`, `core` and `server` 2.4.0, as upstream pins them.
+  `packages/core/src/mcp/client.ts`
   creates the SDK's `SkillsClient` on a 2026-07-28 connection whose server declares the
   extension and exposes it as `Connection.skills` (list, get, verified read). Legacy
   connections get none. `"dynamic"` skills are refused; the SDK refuses entries with files
   outside the skill's directory and verifies each read's size, digest and `SKILL.md`
   frontmatter.
-- `packages/core/src/mcp/index.ts` lists each server's skills after connect and again on
-  `resources/list_changed`, the extension's change signal, publishes `mcp.skills.changed`,
-  and serves `skills()`, `skill({server, uri})` (listed entry, else `skills/get`) and
+- `packages/core/src/mcp/connection.ts` (upstream's split connection, `4423f42`) lists the
+  server's skills after connect and again on `resources/list_changed`, the extension's change
+  signal, and clears them on stop; `"skills"` is one of its catalog kinds, so
+  `packages/core/src/mcp/pool.ts` serves a shared connection's skills too and
+  `packages/core/src/mcp/index.ts` publishes `mcp.skills.changed` for it.
+  `index.ts` serves `skills()`, `skill({server, uri})` (listed entry, else `skills/get`) and
   `readSkill`. A skill is pre-approved when the server's config `skills.approved` names its
   URI or a prefix of it ending in `/`.
 - `packages/core/src/plugin/mcp-skill.ts` (`opencode.mcp.skill`): the registry entries,
@@ -125,7 +134,8 @@ active. Upstream has no MCP Skills support.
   `approval` and save nothing. A pending request keeps its `approval` when an "always"
   reply re-evaluates the others. A person attaching an MCP skill to a prompt approves its
   load. The app's own auto-approve setting, when a person turns it on, answers these too.
-- Tools: `skill` also takes `{server, uri}` for a skill an instruction names by URI;
+- Tools: `skill` also takes `{server, uri}` for a skill an instruction names by URI, and
+  returns upstream's `{directory, content}` (`9070bff`);
   `skill_file` (`packages/core/src/tool/plugin/skill-file.ts`) reads one file the manifest
   lists, from the skill's own server, verified, and only for a skill loaded in the session
   with the same file set (or attached by the person).
@@ -133,18 +143,21 @@ active. Upstream has no MCP Skills support.
   (`settings/providers/extensions.tsx`, `settings/workspaces/project-extensions.tsx`) say
   which server a skill comes from and whether it asks before loading. MCP instructions show
   for a server that serves only skills, without the Code Mode tools hint.
+- Upstream's in-memory skills (`69269e4`) are a different thing: plugin-registered skills
+  whose path is a `skill://` URI, which the `read` tool serves. An MCP skill's registry path
+  is `/mcp/{server}/{path}/SKILL.md`, so `read` answers "File not found" for it and
+  `skill_file` stays the way to its files. The registry keeps upstream's `add(skill, files)`.
 - Schema and client: `Skill.McpOrigin` and `Mcp.SkillsConfig` in `packages/schema`; the
   client and `packages/protocol/openapi.json` are regenerated (CI's `check:generated`).
 - Tests: `packages/core/test/mcp-skills.test.ts` against a 2.4.0 `SkillsExtension` fixture
   (`test/fixture/mcp-skills.ts`) over `createMcpHandler`; "lists MCP skills with the
   server's pre-approval…" in `test/mcp.test.ts`; the `approval` cases in
   `test/permission.test.ts`; the skills-only server in `test/mcp-instructions.test.ts`.
-- The Computer's `opencode.json` sets the pre-approval on its Hub server, for example
-  `"skills": {"approved": ["skill://veoveo/", "skill://console/", "skill://artifact/",
-  "skill://media/", "skill://embedding/"]}` under `mcp.servers.hub`.
+- The Computer's `opencode.json` sets the pre-approval on its Hub server; at installation
+  `e57e73a` it is `"skills": {"approved": ["skill://"]}` under `mcp.servers.hub`.
 - On update: if upstream adds MCP Skills, compare and drop ours; rerun the tests above.
 
-### Reopened MCP List-Changed Subscription (`d8cf312`)
+### Reopened MCP List-Changed Subscription (`f076e99`)
 
 - `packages/core/src/mcp/client.ts` reopens the SDK's auto-opened `subscriptions/listen`
   subscription after any close but its own (a server restart or a proxy that drops the
@@ -152,24 +165,33 @@ active. Upstream has no MCP Skills support.
 - On a Computer, the sandbox proxy closes every L7 tunnel when a provider credential
   refresh publishes a new policy generation, so without this the Hub's list-changed
   notifications stopped after the first refresh.
+- Upstream reopens only its own MCP Events streams (`EVENT_REOPEN` in `index.ts`); the
+  SDK's list-changed subscription is still opened once.
 - On update: if upstream or a newer SDK reopens the subscription itself, drop this and
   keep the test `reopens a list-changed subscription whose stream the transport dropped`
   in `packages/core/test/mcp.test.ts`.
 
-### Hosted Browser Mount Behind A Trusted Proxy (`376324a`, `4bd4891`, `ed62aad`)
+### Hosted Browser Mount Behind A Trusted Proxy (`dfc5334`, `845de0e`, `0fca5e0`)
 
 - `opencode serve --trusted-local-proxy --base-path <path>`: the authenticated proxy
   owns admission, and the browser app is served under a private mount path.
-- Touches `packages/server/src/options.ts` and `process.ts`, plus base-path handling in
-  util, cli and app.
-- Upstream's Basic auth username (`OPENCODE_SERVER_USERNAME`) shares the server auth
-  config with the mount's `basePath`; with `--trusted-local-proxy` there is no password,
-  so it is unused.
-- `4bd4891` normalizes the mounted router base; `ed62aad` keeps titlebar history inside
-  the mount.
+- Touches `packages/server/src/options.ts`, `auth.ts`, `process.ts`, `routes.ts` and
+  `handlers/server.ts`, plus base-path handling in util (`base-path.ts`,
+  `browser-storage.ts`), cli and app.
+- Upstream fixed the server's Basic auth username to `opencode` and removed
+  `OPENCODE_SERVER_USERNAME`; the auth config carries the password and the mount's
+  `basePath`. With `--trusted-local-proxy` there is no password and the server requires no
+  authentication.
+- In the app, the mount reaches: the router base (`845de0e`), the titlebar's Back and
+  Forward (`shell/titlebar/history.ts`, `0fca5e0`), the timeline's message anchors
+  (`session/timeline/cursor.ts`, unresolved navigation), the request queue's route
+  classification, mount-scoped browser storage (`runtime/persistence/storage.ts`, the theme,
+  the language, notification claims and locks), plugin host paths
+  (`runtime/plugin/host-apis.tsx`), uploads and pairing links.
 - The Computer image command depends on these flags.
 - On update: run `packages/server/test/process.test.ts`, `packages/util/test/base-path.test.ts`,
-  `packages/app/test-browser/pwa-route.test.ts`, and in `packages/cli`
+  `packages/app/test-browser/pwa-route.test.ts` and `schema-persistence.test.ts`,
+  `packages/app/src/runtime/server/request-queue.test.ts`, and in `packages/cli`
   `test/trusted-local-proxy.test.ts` and `test/web-ui.test.ts`. Also confirm the `serve`
   flags in `packages/cli/src/commands/commands.ts` against the Computer image's `CMD`.
 
@@ -184,17 +206,20 @@ Removed:
 
 - Web app:
   - the `/undo` and `/redo` commands (`app/src/session/commands/use-session-commands.tsx`);
-  - the per-message rewind action, "Rewind to here" since upstream `6a49548` (it was
-    "Revert message"): `app/src/session/composer/region.tsx` no longer passes `revert` in
-    the timeline actions;
-  - in `app/src/session/revert.ts`, rewinding with its Undo toast, `undo` and `redo`. The
-    file keeps only upstream's `recall` (`5c3891e`), which puts a sent prompt back in the
-    composer without rewinding the Session after a free-tier limit stops it.
+  - the per-message revert actions in the message menu, "Undo" on the newest prompt and
+    "Revert to here" on an older one (labels since upstream's message menu; they were
+    "Rewind to here" at `a697f53`): `app/src/session/composer/timeline-actions.ts` offers
+    no `revert` and `region.tsx` passes none;
+  - in `app/src/session/revert.ts`, rewinding, its Undo toast, `undo`, `redo` and the
+    withdraw-on-rewind of an undelivered prompt. The file keeps only upstream's `recall`,
+    which puts a sent prompt back in the composer without rewinding the Session after a
+    free-tier limit stops it. Upstream's revert state machine
+    (`app/src/session/revert-machine.ts` and its test, `b6f3294`) had no other caller and
+    is deleted.
 - TUI:
   - the `session.undo` and `session.redo` commands, and the "N messages reverted …
     /redo to restore" banner (`tui/src/routes/session/index.tsx`);
-  - the "Revert" option in `dialog-message.tsx`, and the now-unused `setPrompt` prop
-    through `dialog-timeline.tsx`;
+  - the "Revert" option in `dialog-message.tsx`;
   - the `session.undo`/`session.redo` keybinds (`tui/src/config/keybind.ts`) and their
     v1 aliases `messages_undo`/`messages_redo` (`tui/src/config/v1/keybind.ts`).
 
@@ -202,22 +227,24 @@ Kept on purpose:
 
 - The server revert API, including the composer committing an already-staged revert on
   submit.
-- `session-ui`'s message component, which only shows a revert button when an action is
+- `session-ui`'s message component, which only shows revert actions when an action is
   supplied.
 - `/fork`, the per-message "Fork from here" action, and desktop Edit → Undo (text
   editing).
-- The TUI's `queued_prompt.undo`, which withdraws a prompt that has not been delivered
-  yet (an inbox cancel), not history.
+- Withdrawing a prompt that has not been delivered yet: the pending prompt's own remove
+  action in the app and the TUI's `queued_prompt.undo` (an inbox cancel), not history.
 - i18n strings and upstream website docs.
 
-Guard: the "revert" block in `app/e2e/regression/session-header.spec.ts` asserts that a
-user message shows "Fork from here" but no "Rewind to here", and that there is no `/undo`
-or `/redo` suggestion.
+Guard: the "revert" block in `app/e2e/regression/session-header.spec.ts` asserts that the
+newest and an older user message's menus offer "Fork from here" but neither "Undo" nor
+"Revert to here", and that there is no `/undo` or `/redo` suggestion; upstream's "hides
+revert actions in a child session" case stays.
 
 On update: `rg "revert\.(stage|clear)" packages/app packages/tui packages/session-ui`
-must find no client callers. Any new caller is a new entry point to remove. At `a697f53`
-it matches only the event names `session.revert.staged` and `session.revert.cleared` (an
-event list in `app/src/runtime/server/data.ts` and a TUI test fixture).
+must find no client callers. Any new caller is a new entry point to remove. At `c0ad18b`
+it matches only the event names `session.revert.staged` and `session.revert.cleared`: the
+event list in `app/src/shell/titlebar/sidebar-sessions.ts`, the handoff listener in
+`app/src/session/handoff.ts` and a TUI test fixture.
 
 ### "Create Git Repository" In The Review Panel
 
@@ -225,29 +252,38 @@ Removed:
 
 - `session-ui/src/v2/components/session-review-empty-no-git-v2.tsx` shows only "No
   tracked changes": no button, no git/undo pitch.
-- `gui-extensions/src/review/model.ts` no longer has `initializeGit`.
+- `gui-plugins/src/review/model.ts` (it was `gui-extensions` at `a697f53`) no longer has
+  `initializeGit`; upstream's `init-git-machine.ts` and its test had no other caller and
+  are deleted.
 - `parts.tsx` renders the empty state without props.
 
-On update: `rg "vcs\.init|provider: \"git\"" packages/app packages/gui-extensions packages/tui`
-must find no client callers. At `a697f53`, as at `63c1a27`, it matches only
+On update: `rg "vcs\.init|provider: \"git\"" packages/app packages/gui-plugins packages/tui`
+must find no client callers. At `c0ad18b`, as before, it matches only
 `app/e2e/regression/review.spec.ts`, an upstream e2e that still expects the removed
-initialization request. Its four Git initialization cases fail against the fork because
+initialization request. Its Git initialization cases fail against the fork because
 the button is gone; replacing them with a guard like the revert one is not done yet.
 
 ## Configuration Instead Of Code
 
-These live in `veoveo-template-installation/computer/opencode.json`, not in this fork:
+These live in `computer/opencode.json` of `veoveo-template-installation` and
+`veoveo-installation` (identical at installation `e57e73a`), not in this fork:
 
 - `"plugins": ["-opencode.vcs.git", "-opencode.vcs.hg", ...]` removes the built-in VCS
   providers, using the native plugin remove directive.
 - The same list removes `opencode.provider.ollama`, `opencode.provider.lmstudio` and
-  `opencode.provider.vllm`, which otherwise probe loopback model servers every 30 s.
+  `opencode.provider.vllm`, which otherwise probe loopback model servers every 30 s, and
+  `opencode.provider.opencode`, which would offer OpenCode's free models.
 - `"snapshots": false` turns off turn snapshots.
-- `mcp.servers.hub.skills.approved` pre-approves the MCP skills of the Hub's own
-  `skill://veoveo/` and the native servers; see "MCP Skills".
+- `mcp.servers.hub.skills.approved` pre-approves the MCP skills of the Hub and the native
+  servers; see "MCP Skills".
+- `mcp.servers.hub` sets `"oauth": false` and a static `Authorization: Bearer
+  {env:COMPUTER_HUB_REFERENCE}` header: OpenShell's proxy substitutes and refreshes the real
+  Hub token, so OpenCode's MCP OAuth (including upstream's refresh-ahead and temporary-failure
+  handling, `66071f9`, `2a9a3ed`, `94ee60d`, `4d49c73`, `6b8c796`) never runs for it: a
+  server with `oauth: false` registers no integration and connects with no auth provider.
 
 On update: confirm the IDs `opencode.vcs.git`/`opencode.vcs.hg` (`packages/core/src/plugin/vcs/`),
-the three provider IDs (`packages/core/src/plugin/provider/`) and the `snapshots` key
+the four provider IDs (`packages/core/src/plugin/provider/`) and the `snapshots` key
 (`packages/schema/src/config.ts`) still exist. A renamed ID silently stops matching.
 Then decode the Computer's `opencode.json` with `Config.Info` and
 `onExcessProperty: "error"` from `packages/schema`, so a renamed key fails instead of
@@ -274,6 +310,73 @@ Revisit them if a Computer workspace can contain `.git`.
   `core/src/project.ts` plus a provider plugin under `core/src/plugin/vcs/`.
 
 ## Update Log
+
+### 2026-11-18: `a697f53` → `c0ad18b` (`v2.3.2`, branch `veoveo/sync-v2.3.2`)
+
+The base is the release tag `v2.3.2` (1453 commits after `a697f53`), not `upstream/dev`. Replayed
+16 of the 17 commits `21fec4a`…`e3dd1a1` as `13a0c27`…`d2dda17`, and added `561e7cf`, which adapts
+upstream tests to the removed actions. Dropped: `ce26ae7` (SDK 2.4.0), since upstream updated the
+MCP SDK to 2.4.0 itself (`5b6f8d1`). No other item was dropped: upstream has no Tasks, no MCP
+Skills, no list-changed reopen and no trusted proxy or base path.
+
+- MCP Tasks: adapted to upstream's own tool checking (`4228763`, no `ToolCheckingClient`), its
+  per-request elicitation for pooled connections (`33d52e6`) and its unchecked output schemas
+  (`10bc5cb`); the client patch is upstream's 2.4.0 patch plus the fork's hunks, rebuilt with
+  `bun patch`. `mcp-tasks.test.ts`: 21 pass; the "bad-output" case now asserts the result is
+  returned instead of failing the call.
+- MCP Skills: moved onto upstream's split connection and pool (`4423f42`, `33d52e6`): skills are a
+  connection catalog kind; the `listed` helper became `hasManifest` (upstream's `listed` is now the
+  connection's tool map); the skill tool returns `{directory, content}`; tests use upstream's
+  `McpClient.connect({...})` and tool test replacements.
+- List-changed reopen: kept unchanged.
+- Hosted mount: adapted to upstream's fixed `opencode` username (no `OPENCODE_SERVER_USERNAME`),
+  `dispatch(password)`, the request-queue state machine's `classifyRequest`, the unified
+  `localStorageView`, the titlebar history module, the timeline cursor (replacing
+  `use-session-hash-scroll.ts`), the relocated plugin host APIs and the notification delivery
+  lock. The service-worker persistence fixture was fixed to upstream's `ServerState` (it called a
+  `serverState()` that does not exist, a `typecheck:e2e` error); a quota-eviction test now runs past
+  upstream's eviction cooldown.
+- Undo, redo and revert UI: kept removed, adapted to upstream's revert state machine and message
+  menu ("Undo"/"Revert to here"); the app's revert machine and the TUI's `/undo` and Revert
+  test cases (`test/session-media-refs.test.tsx`) are dropped with the entry points, and the
+  app's timeline cache test tells a root view by its fork action.
+- Create Git repository: kept removed in `gui-plugins`; upstream's `init-git-machine.ts` dropped.
+- MCP OAuth refresh (`66071f9`, `2a9a3ed`, `94ee60d`, `4d49c73`, `6b8c796`): no effect on a Computer;
+  its Hub server sets `oauth: false` with an OpenShell-substituted bearer reference, so no OAuth
+  integration or auth provider exists for it.
+- Configuration: plugin IDs (including `opencode.provider.opencode`) and `snapshots` present; the
+  Computer's `opencode.json` (installation `e57e73a`) decodes strictly. `serve` flags match the
+  Computer `CMD`.
+- Platform API on the Computer's loopback: request shapes of `POST /api/session`,
+  `POST /api/session/{id}/prompt`, `POST /api/experimental/session/{id}/wait`,
+  `GET /api/session/{id}/message`, `GET /api/model`, `GET /api/model/default` and `GET /api/info`
+  are unchanged. Responses gain fields: `Session.Info.time.busy`, assistant `time.firstToken`,
+  model `capabilities.freeform` and `compatibility.mediaInput`; the four `Session.Message.Native_*`
+  schemas become one `Session.Message.Native`.
+- Checks on the Mac, Bun 1.4.4, at `561e7cf` against unmodified `c0ad18b`: `bun run check` and
+  `bun run typecheck:tsc` pass on both; lint reports 560 warnings to the base's 495, the extra
+  65 `anti-slop` spacing and assertion warnings all in carried hosted-mount files. Suites, fork/base
+  pass: server 133/131, cli 412/407 (1 known each), util 156/155, ui 634/634, session-ui 617/617,
+  gui-plugins 1132/1140, app unit 2730/2745, app browser 365/361, tui 1669/1677, core 7585/7552
+  (4 known each), schema 95, protocol 14, client 262. The lower counts are the deleted
+  revert-machine, init-git-machine and TUI undo/revert cases. One earlier full core run
+  also failed `cross-spawn spawner > reports a duplex write failure to a later reader…`, which
+  passed 3 of 3 runs alone on both trees and in the next full run.
+- Item checks at `561e7cf`: `mcp-tasks.test.ts` 21, `mcp-skills.test.ts` 6, `mcp.test.ts` 116,
+  `permission.test.ts` 126, `mcp-instructions.test.ts` 6, `session-skill.test.ts` 5,
+  `tool-skill.test.ts` 2; server `process.test.ts` 5, util `base-path.test.ts` 1, app
+  `pwa-route.test.ts` 8, `schema-persistence.test.ts` 12, `request-queue.test.ts` 15, cli
+  `trusted-local-proxy.test.ts` and `web-ui.test.ts` 8: all pass. Guard e2e
+  (`session-header.spec.ts` "revert"): 2 pass. `review.spec.ts`: 7 fail, 29 pass; 5 are the
+  Git initialization cases, and the other 2 ("open file tab browses, searches, and tracks
+  missing files", "restores review state and the side-panel tab per session") also fail on
+  `c0ad18b` in the same setup (a cached Chromium headless shell 1228, since Playwright
+  1.60.0 expects 1223).
+- Packaging: the Computer image's OpenCode build (`bun install --frozen-lockfile`, then
+  `bun run script/build.ts --single` in `packages/cli`) builds `cli-darwin-arm64` on the Mac in
+  108 s with `--skip-install` (the cross-platform native install stalled on the Mac's network);
+  the binary prints its version, and `serve --help` lists `--trusted-local-proxy`,
+  `--hostname`, `--port` and `--base-path`. The Linux build is not run here.
 
 ### 2026-10-26: `63c1a27` → `a697f53` (branch `update-2026-10-26`)
 
