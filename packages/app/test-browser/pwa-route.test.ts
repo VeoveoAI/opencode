@@ -99,7 +99,7 @@ test("persists router navigation including returning home", async () => {
   }
 })
 
-test("restores only routes within the hosted mount and persists prefixed router navigation", async () => {
+test("restores only routes within the hosted mount and persists mount-independent router navigation", async () => {
   const base = document.createElement("base")
   base.href = "/computer/"
   document.head.append(base)
@@ -108,7 +108,7 @@ test("restores only routes within the hosted mount and persists prefixed router 
   restorePwaRoute()
   expect(window.location.pathname).toBe("/computer/")
   const mountedKey = BrowserStorage.namespace().key(key)
-  localStorage.setItem(mountedKey, "/computer/server/local/session/saved")
+  localStorage.setItem(mountedKey, "/server/local/session/saved")
   restorePwaRoute()
   expect(window.location.pathname).toBe("/computer/server/local/session/saved")
 
@@ -125,11 +125,11 @@ test("restores only routes within the hosted mount and persists prefixed router 
   }
   const dispose = render(() => createComponent(MemoryRouter, { base: "/computer/", history, root: Root }), host)
   try {
-    expect(localStorage.getItem(mountedKey)).toBe("/computer/new-session?draftId=123")
+    expect(localStorage.getItem(mountedKey)).toBe("/new-session?draftId=123")
     expect(host.textContent).toBe("draft")
     history.set({ value: "/computer/", scroll: false })
     await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(localStorage.getItem(mountedKey)).toBe("/computer/")
+    expect(localStorage.getItem(mountedKey)).toBe("/")
     expect(host.textContent).toBe("home")
   } finally {
     dispose()

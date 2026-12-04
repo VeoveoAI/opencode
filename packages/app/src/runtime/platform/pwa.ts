@@ -38,7 +38,7 @@ export function restorePwaRoute() {
 export function PwaRoutePersistence() {
   const location = useLocation()
   createEffect(() => {
-    const value = location.pathname + location.search + location.hash
+    const value = stripBasePath(location.pathname) + location.search + location.hash
 
     try {
       localStorage.setItem(BrowserStorage.namespace().key(LAST_ROUTE_KEY), value)

@@ -31,7 +31,7 @@ test.each(["dev", "beta", "prod", "local"])("bundles %s app icons", async (chann
     if (file?.type !== "asset") throw new Error(`Missing asset: ${path}`)
 
     return new Uint8Array(Buffer.from(file.source))
-  })
+  }, "./")
 })
 
 test("bundles app icons under a base path", async () => {

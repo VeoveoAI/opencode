@@ -80,9 +80,14 @@ export type File = string | Uint8Array | Effect.Effect<string | Uint8Array, Load
  */
 export type Resolver = (id: string) => Effect.Effect<ID | undefined, LoadError>
 
-/** Where a skill that didn't come from this machine came from. */
 /** Where a skill not on this machine comes from. `version` changes whenever any of its files does. */
-export type Origin = { readonly type: "mcp"; readonly server: string; readonly version: string }
+export type Origin = {
+  readonly type: "mcp"
+  readonly server: string
+  readonly version: string
+  readonly uri?: string
+  readonly approved?: boolean
+}
 
 export const available = (skills: ReadonlyArray<Info>, policy: PermissionPolicy.Policy) =>
   skills.filter((skill) => PermissionPolicy.evaluate(policy, "skill", skill.id).effect !== "deny")
@@ -213,6 +218,7 @@ export type Editor = {
 
 export interface Interface extends State.Transformable<Editor> {
   readonly get: (id: ID) => Effect.Effect<Info | undefined>
+  readonly origin: (id: ID) => Effect.Effect<Origin | undefined>
   /** The skill's SKILL.md body, loaded when the skill doesn't have it inline. */
   readonly content: (id: ID) => Effect.Effect<string, LoadError>
   /** Paths of the skill's virtual files besides SKILL.md. */
@@ -229,7 +235,7 @@ export interface Interface extends State.Transformable<Editor> {
    * What the `skill` permission is checked against: the ID, plus `<id>@<version>` for a skill that has a version.
    * Approving saves the exact version, so a changed skill is asked about again.
    */
-  readonly approval: (id: ID) => Effect.Effect<{ resources: string[]; save: string[] }>
+  readonly approval: (id: ID) => Effect.Effect<{ resources: string[]; save: string[]; approval?: string }>
   /** The body as the model is given it: `content`, led by where the skill came from when that isn't this machine. */
   readonly instructions: (id: ID) => Effect.Effect<string, LoadError>
 }
@@ -327,11 +333,12 @@ const layer = Layer.effect(
         }
         return undefined
       }),
+      origin: Effect.fn("Skill.origin")(function* (id) { return state.get().entries.get(id)?.origin }),
       approval: Effect.fn("Skill.approval")(function* (id) {
         const origin = state.get().entries.get(id)?.origin
         if (!origin) return { resources: [id], save: [id] }
         const versioned = `${id}@${origin.version}`
-        return { resources: [id, versioned], save: [versioned] }
+        return { resources: [id, versioned], save: [versioned], ...(origin.approved ? {} : { approval: versioned }) }
       }),
       instructions: Effect.fn("Skill.instructions")(function* (id) {
         const body = yield* content(id)

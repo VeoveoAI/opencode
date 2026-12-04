@@ -4,6 +4,7 @@ import { define } from "@opencode/plugin/effect/plugin"
 import { Hash } from "@opencode/util/hash"
 import { Effect, Stream } from "effect"
 import { Bus } from "../bus.js"
+import { Config } from "../config.js"
 import type { McpClient } from "../mcp/client.js"
 import { McpError } from "../mcp/errors.js"
 import { Mcp } from "../mcp/index.js"
@@ -19,6 +20,7 @@ import { SkillDiscovery } from "../skill/discovery.js"
 export const Plugin = define({
   id: "opencode.mcp.skill",
   effect: Effect.fn(function* () {
+    const config = yield* Config.Service
     const mcp = yield* Mcp.Service
     const bus = yield* Bus.Service
     const skills = yield* Skill.Service
@@ -88,6 +90,7 @@ export const Plugin = define({
       Effect.forkScoped({ startImmediately: true }),
     )
 
+    const policy = Config.latest(yield* config.entries(), "mcp")
     yield* skills.transform((editor) => {
       editor.resolve(resolve)
       state.registered.clear()
@@ -119,7 +122,8 @@ export const Plugin = define({
               read(skill, id, digest, file).pipe(Effect.map((result) => result.bytes)),
             ]),
           ),
-          { type: "mcp", server: skill.server, version: skill.version },
+          { type: "mcp", server: skill.server, version: skill.version, uri: skill.entry.uri,
+            approved: policy?.servers?.[skill.server]?.skills?.approved?.includes(skill.entry.uri) ?? false },
         )
       }
     })

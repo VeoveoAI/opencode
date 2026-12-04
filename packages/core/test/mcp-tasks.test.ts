@@ -7,7 +7,8 @@ import {
   type JSONRPCMessage,
   type JSONRPCRequest,
 } from "@modelcontextprotocol/client"
-import { Effect, Fiber } from "effect"
+import { Effect, Fiber, Result } from "effect"
+import { McpTarget } from "../src/mcp/target"
 import { TaskClient } from "../src/mcp/task-client"
 import { McpClient } from "../src/mcp/client"
 import { hostEnvironmentLayer } from "./fixture/environment"
@@ -186,7 +187,7 @@ function connected<T>(
     Effect.gen(function* () {
       const connection = yield* McpClient.connect({
         server: "fixture",
-        config: { type: "remote", url: server.url, protocol: "2026-07-28", oauth: false, codemode: false },
+        target: Result.getOrThrow(McpTarget.remote("fixture", { type: "remote", url: server.url, protocol: "2026-07-28", oauth: false, codemode: false })),
         directory: "/",
       })
       return yield* use(connection)
@@ -449,14 +450,14 @@ test("only official Task execution has a hard wall, with bounded remote cancella
       Effect.gen(function* () {
         const connection = yield* McpClient.connect({
           server: "fixture",
-          config: {
+          target: Result.getOrThrow(McpTarget.remote("fixture", {
             type: "remote",
             url: server.url,
             protocol: "2026-07-28",
             oauth: false,
             codemode: false,
             timeout: { execution: 25 },
-          },
+          })),
           directory: "/",
         })
         return yield* connection.callTool({ name: "generate" })

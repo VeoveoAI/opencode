@@ -88,4 +88,4 @@ export type ServerOptions = typeof ServerOptions.Type
  * check and the simulation switch. There is no `hostname`, `port` or `password`: nothing binds, and the embedder
  * owns access control.
  */
-export type EmbeddedRoutesOptions = AppOptions & Pick<ServerOptions, "cors" | "simulation">
+export type EmbeddedRoutesOptions = AppOptions & Pick<ServerOptions, "cors" | "simulation" | "basePath">

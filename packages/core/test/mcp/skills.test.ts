@@ -144,3 +144,23 @@ describe("MCP skills", () => {
     }),
   )
 })
+
+it.live("installation approval uses the exact original URI without replacing native verification", () =>
+  Effect.gen(function* () {
+    const server = yield* serve({ era: "modern", skills: true })
+    const place = yield* (yield* world).open({ servers: {
+      hub: remote(server.url, { skills: { approved: ["skill://deploy/SKILL.md"] } }),
+      other: remote(server.url),
+    } })
+    yield* until("both sources", place.skills.list(), (list) => list.some((skill) => skill.id === "hub:deploy") && list.some((skill) => skill.id === "other:deploy"))
+    const approved = Skill.ID.make("hub:deploy")
+    const other = Skill.ID.make("other:deploy")
+    expect(yield* place.skills.origin(approved)).toMatchObject({ server: "hub", uri: "skill://deploy/SKILL.md", approved: true })
+    expect((yield* place.skills.approval(approved)).approval).toBeUndefined()
+    expect((yield* place.skills.approval(other)).approval).toMatch(/^other:deploy@sha256:/)
+    const reads = server.seen.methods.filter((method) => method === "resources/read").length
+    expect(reads).toBe(0)
+    expect(yield* place.skills.content(approved)).toBe("# Deploy\n\nRun scripts/run.sh.\n")
+    expect(server.seen.methods.filter((method) => method === "resources/read").length).toBeGreaterThan(reads)
+  }),
+)

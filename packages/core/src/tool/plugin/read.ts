@@ -120,7 +120,7 @@ export const Plugin = {
                     () => Effect.fail(new ToolFailure({ message: `File not found: ${input.path}` })),
                   ),
                 )
-                return { output, path: input.path }
+                return { output, path: input.path, mcp: yield* skills.origin(id) }
               }
 
               const read = (target: FileAccess.Target) =>
@@ -182,6 +182,7 @@ export const Plugin = {
                   output: toOutput(result.output),
                   content: toModelContent(result.path, input.offset, result.output),
                   metadata: {
+                    ...("mcp" in result && result.mcp ? { mcp: result.mcp } : {}),
                     truncated:
                       result.output.type !== "media" && (result.output.next !== undefined || !!page?.oversized),
                   },

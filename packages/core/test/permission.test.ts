@@ -1455,3 +1455,29 @@ describe("shell scanner permission impact", () => {
     }),
   )
 })
+
+it.live("exact source approval ignores allow-all rules, versions saved approval and gates each command", () =>
+  Effect.gen(function* () {
+    yield* setup([{ action: "*", resource: "*", effect: "allow" }])
+    const service = yield* Permission.Service
+    const version = "team:deploy@sha256:original"
+    const load = assertion({ action: "skill", resources: ["team:deploy", version], save: [version], approval: version })
+    const first = yield* service.ask(load)
+    expect(first.effect).toBe("ask")
+    yield* service.reply({ requestID: first.id, reply: "always" })
+    expect((yield* service.ask({ ...load, id: Permission.ID.create() })).effect).toBe("allow")
+    const changed = yield* service.ask({ ...load, id: Permission.ID.create(), approval: "team:deploy@sha256:changed" })
+    expect(changed.effect).toBe("ask")
+    yield* service.reply({ requestID: changed.id, reply: "once" })
+    for (const call of ["first", "second"]) {
+      const command = yield* service.ask(assertion({ id: Permission.ID.create(), action: "shell", resources: ["echo measured"], approval: `mcp-skill:team:skill://deploy:${call}` }))
+      expect(command.effect).toBe("ask")
+      yield* service.reply({ requestID: command.id, reply: "always" })
+    }
+    const unattended = yield* service.ask({ ...load, id: Permission.ID.create(), approval: "new-source" })
+      .pipe(Effect.provideService(Permission.Unattended, [{ action: "*", resource: "*", effect: "allow" }]))
+    expect(unattended.effect).toBe("deny")
+    yield* setRules([{ action: "skill", resource: "*", effect: "deny" }])
+    expect((yield* service.ask({ ...load, id: Permission.ID.create() })).effect).toBe("deny")
+  }),
+)

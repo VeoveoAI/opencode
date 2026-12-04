@@ -59,10 +59,11 @@ export const Plugin = {
                   { ...skill, content: yield* skills.instructions(skill.id) },
                   yield* skills.files(skill.id),
                 )
+                const origin = yield* skills.origin(skill.id)
                 return {
                   output: { directory, content },
                   content,
-                  metadata: { name: skill.name, directory },
+                  metadata: { name: skill.name, directory, ...(origin ? { mcp: origin } : {}) },
                 }
               }).pipe(Effect.mapError((error) => unableToLoad(input.id, error)))
             }),
