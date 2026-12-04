@@ -3,7 +3,6 @@ import { createRequestQueue } from "./request-queue"
 import type { RequestStallSnapshot } from "./request-queue-machine"
 
 function setup(input?: {
-  baseUrl?: () => string
   limit?: number
   slowLimit?: number
   stallMs?: number
@@ -16,7 +15,6 @@ function setup(input?: {
   let clock = 0
 
   const queue = createRequestQueue({
-    baseUrl: input?.baseUrl,
     limit: input?.limit ?? 2,
     slowLimit: input?.slowLimit,
     stallMs: input?.stallMs,

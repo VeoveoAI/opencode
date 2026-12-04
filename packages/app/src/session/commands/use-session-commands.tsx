@@ -534,8 +534,6 @@ export const useSessionCommands = (actions: SessionCommandContext) => {
   // controls that show one. The transcript changes with each message, tool update and history page, so the list reads
   // it only through values that change when a command does.
   const hasMessages = createMemo(() => actions.session.history.visibleUserMessages().length > 0)
-  const canUndo = createMemo(actions.revert.canUndo)
-  const canRedo = createMemo(actions.revert.canRedo)
   const blocking = createMemo(actions.background.blocking)
 
   const sessionCmds = () => [
