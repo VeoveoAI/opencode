@@ -1,5 +1,6 @@
 import { createEffect, createSignal, onCleanup, untrack } from "solid-js"
 import { useLocation, useNavigate } from "@solidjs/router"
+import { routePath } from "@/runtime/platform/base-path"
 import { useSettingsSurface } from "@/settings/surface"
 import { useProjectNavigation } from "@/shell/project-navigation"
 import { tabHref, useTabs } from "@/shell/tabs/tabs"
@@ -23,7 +24,8 @@ export function createTitlebarHistory() {
   const [historyState, setHistoryState] = createSignal(INITIAL_TITLEBAR_HISTORY_STATE)
   let settleTimer: ReturnType<typeof setTimeout> | undefined
 
-  const path = () => `${location.pathname}${location.search}${location.hash}`
+  // Entries are route paths, without a mounted app's base, as Back's own destinations are.
+  const path = () => `${routePath(location.pathname)}${location.search}${location.hash}`
 
   const dispatch = (event: TitlebarHistoryEvent) => {
     const result = transitionTitlebarHistory(untrack(historyState), event)
@@ -40,7 +42,7 @@ export function createTitlebarHistory() {
       () => dispatch({ type: "traverse.timed-out", attempt: effect.attempt, currentUrl: untrack(path) }),
       effect.timeoutMs,
     )
-    navigate(effect.to.url, { state: effect.to.state, resolve: false })
+    navigate(effect.to.url, { state: effect.to.state })
   }
 
   createEffect(() => {
