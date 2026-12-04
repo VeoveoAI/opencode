@@ -52,7 +52,9 @@ upstream release default is unchanged. The existing configuration shape remains:
 }
 ```
 
-Approval is an explicit list of original SKILL.md URIs for that configured server.
+Approval is an explicit list of original SKILL.md URIs or trailing-slash URI prefixes
+for that configured server. The installed `skill://` prefix approves that server
+only; another server serving the same URI remains unapproved.
 Unapproved sources require a person's approval before content is read, including
 through the native virtual file tool. A saved approval is exact-version-bound.
 Configured denies and managed policy remain authoritative, and unattended work
@@ -62,7 +64,8 @@ While an unapproved skill remains in model-visible session history, each shell,
 Code Mode execute or subagent call asks for its own approval. An installation's
 preapproval suppresses this additional gate; ordinary tool permissions still
 apply. Completion metadata retains the source decision across restart and
-relisting. Compacted-away content is inactive. User-invoked/attached skills use
+relisting, including already-delivered `skill_file` results from previous sessions.
+That history evidence does not register an old tool or bypass native file verification. Compacted-away content is inactive. User-invoked/attached skills use
 the native source registration and preserve the per-command gate.
 
 ## Authenticated hosted mounts
