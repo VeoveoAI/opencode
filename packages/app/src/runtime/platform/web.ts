@@ -1,4 +1,3 @@
-import { basePath } from "./base-path"
 import { createBrowserDraftStore } from "@/runtime/persistence/drafts"
 import { basePath } from "./base-path"
 import type { Platform } from "./platform"
