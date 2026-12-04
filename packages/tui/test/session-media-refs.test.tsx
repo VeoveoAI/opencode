@@ -124,11 +124,6 @@ async function openSession(server: { inbox?: unknown[]; plugins?: string[]; resp
 
 type App = Awaited<ReturnType<typeof openSession>>
 
-async function undoLast(app: App) {
-  await app.mockInput.typeText("/undo")
-  app.mockInput.pressEnter()
-}
-
 async function undoQueued(app: App) {
   app.mockInput.pressKey("x", { ctrl: true })
   app.mockInput.pressKey("q")
@@ -156,18 +151,13 @@ async function settled(app: App, done: (frame: string) => boolean) {
   return app.waitForFrame(() => true)
 }
 
-// How many times the frame shows the prompt: once in the transcript, twice once it is also back in the composer.
-const shown = (frame: string) => frame.split("What is in [Image 1]").length - 1
-
-test("reads transcripts with media refs and loads a ref's bytes before /undo rewinds its message", async () => {
+// VeoveoAI fork: /undo, the session.undo keybind and the message "Revert" are removed (see VEOVEO_FORK.md), so
+// upstream's cases for them are dropped. Undoing a queued prompt, an inbox cancel, stays.
+test("reads transcripts with media refs", async () => {
   await using app = await openSession({})
   expect([...app.capabilities.values()]).toEqual(["experimental-media-uri"])
   // Image previews are off by default, so showing the transcript reads no media.
   expect(app.calls).toEqual([])
-
-  await undoLast(app)
-  await app.waitForFrame((frame) => shown(frame) === 2)
-  expect(app.calls).toEqual([`${MEDIA} 200`, `${REVERT} 200`])
 }, 20000)
 
 // Starts an undo, leaves the session while its media read waits, then lets the read finish.
@@ -186,14 +176,6 @@ async function undoAfterLeaving(input: { inbox: unknown[]; undo: (app: App) => P
   return { calls: app.calls, draft }
 }
 
-test("an /undo that finishes after its session closed keeps the prompt in that session's draft", async () => {
-  const { calls, draft } = await undoAfterLeaving({ inbox: [], undo: undoLast })
-
-  expect(calls).toEqual([`${MEDIA} 200`, `${REVERT} 200`])
-  expect(draft?.text).toBe("What is in [Image 1]")
-  expect(draft?.files?.map((file) => file.uri)).toEqual([pngURI])
-}, 20000)
-
 test("undoing a queued prompt after its session closed cancels it in that session and keeps it as a draft", async () => {
   const { calls, draft } = await undoAfterLeaving({
     inbox: [queuedShot],
@@ -210,70 +192,35 @@ test("undoing a queued prompt after its session closed cancels it in that sessio
 
 // Undoes a prompt whose image read fails, until `done` shows the outcome. The composer is read from the draft it leaves
 // when the app closes.
-async function undoWithFailedRead(media: Respond, queued: boolean, done: (frame: string, app: App) => boolean) {
+async function undoWithFailedRead(media: Respond, done: (frame: string, app: App) => boolean) {
   const result = await (async () => {
-    await using app = await openSession({ inbox: queued ? [queuedShot] : [], respond: { [MEDIA]: media } })
-    await (queued ? undoQueued(app) : undoLast(app))
+    await using app = await openSession({ inbox: [queuedShot], respond: { [MEDIA]: media } })
+    await undoQueued(app)
     const frame = await settled(app, (frame) => app.calls.length > 0 && done(frame, app))
     return { calls: app.calls, frame }
   })()
   return { ...result, draft: takeDraft(session.id)?.prompt }
 }
 
-for (const queued of [false, true]) {
-  const name = queued ? "undoing a queued prompt" : "/undo"
+test("undoing a queued prompt goes ahead without an image the server no longer has", async () => {
+  // The warning shows before the cancel; the prompt reaches the composer once it's done.
+  const { calls, frame, draft } = await undoWithFailedRead(
+    gone,
+    (frame, app) =>
+      frame.includes("no longer stored") && !!app.renderer.currentFocusedEditor?.plainText.includes("What is in"),
+  )
 
-  test(`${name} goes ahead without an image the server no longer has`, async () => {
-    // The warning shows before the rewind; the prompt reaches the composer once it's done.
-    const { calls, frame, draft } = await undoWithFailedRead(
-      gone,
-      queued,
-      (frame, app) =>
-        frame.includes("no longer stored") && !!app.renderer.currentFocusedEditor?.plainText.includes("What is in"),
-    )
-
-    expect(calls).toEqual([`${MEDIA} 404`, queued ? `${CANCEL} 204` : `${REVERT} 200`])
-    expect(draft?.text).toBe("What is in [Image 1]")
-    expect(draft?.files).toEqual([])
-    expect(frame).toContain("no longer stored")
-  }, 20000)
-
-  test(`${name} keeps the message when an image read fails for another reason`, async () => {
-    const { calls, draft } = await undoWithFailedRead(unavailable, queued, (frame) => /unavailable|503/i.test(frame))
-
-    expect(calls).toEqual([`${MEDIA} 503`])
-    expect(draft).toBeUndefined()
-  }, 20000)
-}
-
-test("a revert the server refuses leaves the composer as it was", async () => {
-  await using app = await openSession({
-    respond: { [REVERT]: () => json({ name: "BusyError", data: {} }, { status: 409 }) },
-  })
-  await messageAction(app, "Revert")
-  const frame = await settled(app, () => app.calls.includes(`${REVERT} 409`))
-
-  expect(app.calls).toEqual([`${MEDIA} 200`, `${REVERT} 409`])
-  expect(shown(frame)).toBe(1)
-}, 20000)
-
-test("a revert goes ahead without an image the server no longer has", async () => {
-  await using app = await openSession({ respond: { [MEDIA]: gone } })
-  await messageAction(app, "Revert")
-  const frame = await settled(app, (frame) => shown(frame) === 2)
-
-  expect(app.calls).toEqual([`${MEDIA} 404`, `${REVERT} 200`])
-  expect(shown(frame)).toBe(2)
+  expect(calls).toEqual([`${MEDIA} 404`, `${CANCEL} 204`])
+  expect(draft?.text).toBe("What is in [Image 1]")
+  expect(draft?.files).toEqual([])
   expect(frame).toContain("no longer stored")
 }, 20000)
 
-test("a revert whose image read fails for another reason does not revert", async () => {
-  await using app = await openSession({ respond: { [MEDIA]: unavailable } })
-  await messageAction(app, "Revert")
-  const frame = await settled(app, () => app.calls.includes(`${MEDIA} 503`))
+test("undoing a queued prompt keeps the message when an image read fails for another reason", async () => {
+  const { calls, draft } = await undoWithFailedRead(unavailable, (frame) => /unavailable|503/i.test(frame))
 
-  expect(app.calls).toEqual([`${MEDIA} 503`])
-  expect(shown(frame)).toBe(1)
+  expect(calls).toEqual([`${MEDIA} 503`])
+  expect(draft).toBeUndefined()
 }, 20000)
 
 test("forking from a prompt whose image is gone does not fork", async () => {
@@ -307,54 +254,28 @@ async function leaveAndReturn(app: App) {
   await waitForHighlightedFrame(app, (frame) => frame.includes("Looked at it"))
 }
 
-for (const queued of [false, true]) {
-  const name = queued ? "a queued-prompt undo" : "an /undo"
-
-  test(`${name} that finishes after leaving and returning joins what was typed since`, async () => {
-    const media = Promise.withResolvers<void>()
-    const result = await (async () => {
-      await using app = await openSession({
-        inbox: queued ? [queuedShot] : [],
-        respond: { [MEDIA]: () => media.promise.then(image) },
-      })
-      if (queued) {
-        await undoQueued(app)
-        app.mockInput.pressEscape()
-      } else await undoLast(app)
-      await app.waitForFrame(() => app.calls.length > 0)
-      await leaveAndReturn(app)
-      await app.mockInput.typeText("typed note")
-      media.resolve()
-      // The rewind finishes by appending the prompt to the live composer, after what was typed.
-      await app.waitForFrame(() => !!app.renderer.currentFocusedEditor?.plainText.includes("What is in"))
-      await leaveAndReturn(app)
-      return { calls: app.calls, frame: await app.waitForFrame((frame) => frame.includes("typed note")) }
-    })()
-    const draft = takeDraft(session.id)?.prompt
-
-    expect(result.calls).toEqual([`${MEDIA} 200`, queued ? `${CANCEL} 204` : `${REVERT} 200`])
-    expect(result.frame).toContain("typed note")
-    expect(draft?.text).toBe("typed note\n\nWhat is in [Image 1]")
-    expect(draft?.files?.map((file) => file.uri)).toEqual([pngURI])
-  }, 30000)
-}
-
-test("an undo in a session opened with a seeded prompt, such as a fork, lands in its composer", async () => {
+test("a queued-prompt undo that finishes after leaving and returning joins what was typed since", async () => {
+  const media = Promise.withResolvers<void>()
   const result = await (async () => {
-    await using app = await openSession({})
-    await messageAction(app, "Fork")
-    // The fork opens with the forked-from prompt already in its composer.
-    await app.waitForFrame((frame) => frame.includes("Forked ask") && frame.includes("What is in [Image 1]"))
-    app.mockInput.pressKey("x", { ctrl: true })
-    app.mockInput.pressKey("u")
-    // Once in the transcript and once more in the composer, after the seeded prompt.
-    const frame = await settled(app, (frame) => frame.split("Forked ask").length - 1 === 2)
-    return { calls: app.calls, frame }
+    await using app = await openSession({
+      inbox: [queuedShot],
+      respond: { [MEDIA]: () => media.promise.then(image) },
+    })
+    await undoQueued(app)
+    app.mockInput.pressEscape()
+    await app.waitForFrame(() => app.calls.length > 0)
+    await leaveAndReturn(app)
+    await app.mockInput.typeText("typed note")
+    media.resolve()
+    // The rewind finishes by appending the prompt to the live composer, after what was typed.
+    await app.waitForFrame(() => !!app.renderer.currentFocusedEditor?.plainText.includes("What is in"))
+    await leaveAndReturn(app)
+    return { calls: app.calls, frame: await app.waitForFrame((frame) => frame.includes("typed note")) }
   })()
-  const draft = takeDraft(forked.id)?.prompt
+  const draft = takeDraft(session.id)?.prompt
 
-  expect(result.calls).toEqual([`${MEDIA} 200`, `${FORK} 200`, `${FORKED_REVERT} 200`])
-  expect(result.frame).toContain("What is in [Image 1]")
-  expect(draft?.text).toBe("What is in [Image 1]\n\nForked ask [Image 1]")
-  expect(draft?.files?.map((file) => file.uri)).toEqual([pngURI, pngURI])
+  expect(result.calls).toEqual([`${MEDIA} 200`, `${CANCEL} 204`])
+  expect(result.frame).toContain("typed note")
+  expect(draft?.text).toBe("typed note\n\nWhat is in [Image 1]")
+  expect(draft?.files?.map((file) => file.uri)).toEqual([pngURI])
 }, 30000)
