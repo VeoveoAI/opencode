@@ -4,19 +4,18 @@ import { DialogSelect } from "../../ui/dialog-select"
 import { useClipboard } from "../../context/clipboard"
 import { useToast } from "../../ui/toast"
 import { DialogFork } from "./dialog-fork"
-import { useNewDesigns } from "../../config"
 
 export function DialogMessage(props: { messageID: string; sessionID: string }) {
   const data = useData()
   const clipboard = useClipboard()
   const toast = useToast()
-  const newDesigns = useNewDesigns()
   const message = createMemo(() => data.session.message.get(props.sessionID, props.messageID))
 
   return (
     <DialogSelect
       title="Message Actions"
-      renderFilter={!newDesigns()}
+      searchInTitle
+      titlePlaceholder="Search actions"
       options={[
         {
           title: "Jump to",

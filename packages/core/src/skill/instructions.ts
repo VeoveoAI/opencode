@@ -2,7 +2,7 @@ export * as SkillInstructions from "./instructions.js"
 
 import { makeLocationNode } from "@opencode/util/effect/app-node"
 import { Context, Effect, Layer, Schema } from "effect"
-import { Permission } from "../permission.js"
+import type { PermissionPolicy } from "../permission/policy.js"
 import { Skill } from "../skill.js"
 import { Instructions } from "../instructions/index.js"
 
@@ -10,8 +10,6 @@ const Summary = Schema.Struct({
   id: Skill.ID,
   name: Skill.Name,
   description: Schema.String,
-  /** For a skill an MCP server serves: the server, the skill's URI and whether the installation pre-approved it. */
-  origin: Schema.optionalKey(Schema.String),
 })
 type Summary = typeof Summary.Type
 
@@ -21,7 +19,6 @@ const entries = (skills: ReadonlyArray<Summary>) =>
     `    <id>${skill.id}</id>`,
     `    <name>${skill.name}</name>`,
     `    <description>${skill.description}</description>`,
-    ...(skill.origin === undefined ? [] : [`    <origin>${skill.origin}</origin>`]),
     "  </skill>",
   ])
 
@@ -37,8 +34,7 @@ const render = (skills: ReadonlyArray<Summary>) =>
 
 const update = Instructions.listUpdate<Summary>({
   key: (skill) => skill.id,
-  changed: (before, after) =>
-    before.name !== after.name || before.description !== after.description || before.origin !== after.origin,
+  changed: (before, after) => before.name !== after.name || before.description !== after.description,
   entries,
   render,
   text: {
@@ -49,12 +45,9 @@ const update = Instructions.listUpdate<Summary>({
   },
 })
 
-const origin = (value: Skill.McpOrigin) =>
-  `MCP server "${value.server}", ${value.uri}${value.approved ? ", pre-approved by the installation" : ", not pre-approved: loading it asks the person"}`
-
 export interface Interface {
-  /** Lists skills the given ruleset does not deny; callers pass the merged agent and Session permissions. */
-  readonly load: (permissions: Permission.Ruleset) => Effect.Effect<Instructions.List>
+  /** Lists skills the given policy does not deny; callers pass the session's effective permission policy. */
+  readonly load: (policy: PermissionPolicy.Policy) => Effect.Effect<Instructions.List>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@opencode/SkillInstructions") {}
@@ -65,19 +58,12 @@ const layer = Layer.effect(
     const skills = yield* Skill.Service
 
     return Service.of({
-      load: Effect.fn("SkillInstructions.load")(function* (permissions) {
-        const available = Skill.available(yield* skills.list(), permissions)
+      load: Effect.fn("SkillInstructions.load")(function* (policy) {
+        const available = Skill.available(yield* skills.list(), policy)
           .flatMap((skill) =>
             skill.description === undefined || skill.autoinvoke === false
               ? []
-              : [
-                  {
-                    id: skill.id,
-                    name: skill.name,
-                    description: skill.description,
-                    ...(skill.origin ? { origin: origin(skill.origin) } : {}),
-                  },
-                ],
+              : [{ id: skill.id, name: skill.name, description: skill.description }],
           )
           .toSorted((a, b) => a.id.localeCompare(b.id))
         return Instructions.make<ReadonlyArray<Summary>>({

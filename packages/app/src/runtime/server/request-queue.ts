@@ -26,7 +26,8 @@ const setupRequestHeadersTimeoutMs = 10 * 60_000
 
 export function createRequestQueue(input: {
   fetch: typeof globalThis.fetch
-  baseUrl?: () => string
+  /** The server URL's path, such as `/opencode`, when the server sits under a prefix. */
+  prefix?: () => string
   limit?: number
   slowLimit?: number
   stallMs?: number
@@ -107,13 +108,7 @@ export function createRequestQueue(input: {
   const fetch: typeof globalThis.fetch = Object.assign(
     async (resource: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(resource, init)
-      const url = new URL(request.url)
-      const server = input.baseUrl ? new URL(input.baseUrl()) : undefined
-      const prefix = server ? `${server.pathname.replace(/\/$/, "")}/` : "/"
-      // A mounted server's routes are classified as if they were rooted.
-      if (server && url.origin === server.origin && url.pathname.startsWith(prefix))
-        url.pathname = `/${url.pathname.slice(prefix.length)}`
-      const kind = classifyRequest(request.method, url)
+      const kind = classifyRequest(request.method, new URL(request.url), input.prefix?.())
 
       if (kind.bypass) return base(request)
 

@@ -1,10 +1,21 @@
-import { basePath } from "./base-path"
 import { createBrowserDraftStore } from "@/runtime/persistence/drafts"
+import { basePath } from "./base-path"
 import type { Platform } from "./platform"
+
+const SETTINGS_WINDOW_NAME = "opencode-settings"
 
 export function createWebPlatform(version: string) {
   const platform: Platform = {
     platform: "web",
+    settingsWindow: typeof window !== "undefined" && window.name === SETTINGS_WINDOW_NAME,
+    openSettingsWindow(url) {
+      const popup = window.open(url, SETTINGS_WINDOW_NAME, "popup,width=980,height=720")
+
+      if (!popup) return false
+      popup.focus()
+
+      return true
+    },
     draftStore: createBrowserDraftStore(),
     version,
     openExternal(value) {
@@ -58,5 +69,6 @@ function getCurrentServerUrl() {
     return `http://${host}:${import.meta.env.VITE_OPENCODE_SERVER_PORT ?? "4096"}`
   }
 
-  return new URL(basePath(), location.origin).href.replace(/\/$/, "")
+  // A build under a base path reaches the server through the same prefix.
+  return location.origin + basePath
 }

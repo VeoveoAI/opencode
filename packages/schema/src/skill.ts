@@ -23,19 +23,6 @@ export const UrlSource = Schema.Struct({
   url: Schema.String,
 }).annotate({ identifier: "Skill.UrlSource" })
 
-/**
- * A skill an MCP server serves (the MCP Skills extension). `files` is its manifest, as paths relative to the
- * skill's root, and `approved` says whether the server's configuration pre-approves it.
- */
-export interface McpOrigin extends Schema.Schema.Type<typeof McpOrigin> {}
-export const McpOrigin = Schema.Struct({
-  type: Schema.tag("mcp"),
-  server: Schema.String,
-  uri: Schema.String,
-  files: Schema.Array(Schema.String),
-  approved: Schema.Boolean,
-}).annotate({ identifier: "Skill.McpOrigin" })
-
 export interface Info extends Schema.Schema.Type<typeof Info> {}
 export const Info = Schema.Struct({
   id: ID,
@@ -43,9 +30,9 @@ export const Info = Schema.Struct({
   description: Schema.String.pipe(optional),
   autoinvoke: Schema.Boolean.pipe(optional),
   path: AbsolutePath,
-  content: Schema.String,
-  /** Where a skill that no file on this machine holds comes from; its content loads on demand. */
-  origin: McpOrigin.pipe(optional),
+  content: Schema.String.annotate({
+    description: "The SKILL.md body. Empty for a skill whose body loads on demand, such as an MCP skill.",
+  }),
 }).annotate({ identifier: "Skill.Info" })
 
 const Updated = ephemeral({ type: "skill.updated", schema: {} })
