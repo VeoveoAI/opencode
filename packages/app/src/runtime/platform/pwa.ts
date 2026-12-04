@@ -1,3 +1,4 @@
+import { BrowserStorage } from "@opencode/util/browser-storage"
 import { useLocation } from "@solidjs/router"
 import { createEffect } from "solid-js"
 import { stripBasePath, withBasePath } from "./base-path"
@@ -15,7 +16,7 @@ export function restorePwaRoute() {
   if (stripBasePath(location.pathname) !== "/" || location.search || location.hash) return
 
   try {
-    const value = localStorage.getItem(LAST_ROUTE_KEY)
+    const value = localStorage.getItem(BrowserStorage.namespace().key(LAST_ROUTE_KEY))
 
     if (!value) return
     const url = new URL(value, location.origin)
@@ -40,11 +41,18 @@ export function PwaRoutePersistence() {
     const value = location.pathname + location.search + location.hash
 
     try {
-      localStorage.setItem(LAST_ROUTE_KEY, value)
+      localStorage.setItem(BrowserStorage.namespace().key(LAST_ROUTE_KEY), value)
     } catch {
       // Navigation must still work when storage is unavailable or full.
     }
   })
 
   return null
+}
+
+/** Outer-authenticated mounts reach their gateway on every navigation. */
+export function registerServiceWorker() {
+  if (document.querySelector('meta[name="opencode-cache"]')?.getAttribute("content") === "online-only") return
+  if (!("serviceWorker" in navigator)) return
+  window.addEventListener("load", () => void navigator.serviceWorker.register(withBasePath("/sw.js")), { once: true })
 }

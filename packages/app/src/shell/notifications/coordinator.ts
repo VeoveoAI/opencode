@@ -1,3 +1,4 @@
+import { BrowserStorage } from "@opencode/util/browser-storage"
 import { onCleanup, untrack } from "solid-js"
 import { Predicate } from "effect"
 import { INITIAL_FOCUS_LOCK_STATE, transitionFocusLock, type FocusLockEvent } from "./focus-lock-machine"
@@ -9,6 +10,7 @@ const DELIVERY_LOCK = "opencode:notification-delivery"
 const MAX_CLAIMED = 500
 
 export function createNotificationCoordinator() {
+  const namespace = BrowserStorage.namespace()
   const locks = typeof navigator === "undefined" ? undefined : navigator.locks
 
   const claimed = new Set<string>()
@@ -33,7 +35,7 @@ export function createNotificationCoordinator() {
         // A shared hold: every focused window keeps it, and an alert's exclusive request fails while any one does.
         locks
           .request(
-            FOCUS_LOCK,
+            namespace.key(FOCUS_LOCK),
             { mode: "shared" },
             () =>
               new Promise<void>((resolve) => {
@@ -66,12 +68,12 @@ export function createNotificationCoordinator() {
     const key = `${kind}:${eventID}`
 
     const execute = async () => {
-      if (!claim(kind, key, claimed)) return
+      if (!claim(kind, key, claimed, namespace)) return
       await run()
     }
 
     if (!locks) return execute()
-    await locks.request(`opencode:notification:${key}`, execute)
+    await locks.request(namespace.key(`opencode:notification:${key}`), execute)
   }
 
   return {
@@ -122,8 +124,8 @@ export function createNotificationCoordinator() {
 
         if (!locks) return run()
         // Another alert holding the focus lock must not look like a focused app window.
-        await locks.request(DELIVERY_LOCK, () =>
-          locks.request(FOCUS_LOCK, { mode: "exclusive", ifAvailable: true }, async (lock) => {
+        await locks.request(namespace.key(DELIVERY_LOCK), () =>
+          locks.request(namespace.key(FOCUS_LOCK), { mode: "exclusive", ifAvailable: true }, async (lock) => {
             if (!lock) return
             await run()
           }),
@@ -133,12 +135,17 @@ export function createNotificationCoordinator() {
   }
 }
 
-function claim(kind: "sound" | "system", eventID: string, claimed: Set<string>) {
+function claim(
+  kind: "sound" | "system",
+  eventID: string,
+  claimed: Set<string>,
+  namespace: ReturnType<typeof BrowserStorage.namespace>,
+) {
   if (claimed.has(eventID)) return false
 
   if (typeof localStorage !== "undefined") {
     try {
-      const storageKey = `opencode:notification-${kind}`
+      const storageKey = namespace.key(`opencode:notification-${kind}`)
       const value: unknown = JSON.parse(localStorage.getItem(storageKey) ?? "[]")
       const events = Array.isArray(value) ? value.filter(Predicate.isString) : []
 

@@ -46,6 +46,8 @@ if (process.env.VITE_OPENCODE_TEST_FIXTURES === "1") build.rolldownOptions = { i
 export default defineConfig({
   // SAFETY: the plugins are typed against the different Vite versions their packages depend on, but all of them only
   // use hooks this Vite runs.
+  // Runtime <base> selects the external mount for this reusable asset archive.
+  base: "./",
   plugins: [
     basePath,
     desktopPlugin,

@@ -64,7 +64,10 @@ export function PairingScanner(props: {
             if (redeemed && "pairing" in redeemed) {
               // A QR code carries {"code","urls"} JSON; the form shows the link for the address that paired instead.
               const code = pairingLink(data)?.code
-              const link = code ? new URL(`/auth/connect/${code}`, redeemed.pairing.url).href : data
+              // Relative to the paired URL, so a mounted server keeps its base path.
+              const link = code
+                ? new URL(`auth/connect/${code}`, `${redeemed.pairing.url.replace(/\/+$/, "")}/`).href
+                : data
 
               return dispatch({ type: "redeem.succeeded", attempt, link })
             }

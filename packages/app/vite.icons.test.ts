@@ -8,6 +8,7 @@ test.each(["dev", "beta", "prod", "local"])("bundles %s app icons", async (chann
   const result = await build({
     root: import.meta.dirname,
     configFile: false,
+    base: "./",
     logLevel: "silent",
     plugins: [
       icons(channel),
@@ -83,16 +84,21 @@ test.each(["dev", "beta", "prod"])("serves %s app icons", async (channel) => {
 
     if (!url) throw new Error("Expected a local URL")
 
-    await check(channel, async (path) => {
-      const response = await fetch(new URL(path, url))
-      expect(response.status).toBe(200)
+    await check(
+      channel,
+      async (path) => {
+        const response = await fetch(new URL(path, url))
+        expect(response.status).toBe(200)
 
-      if (path.endsWith(".webmanifest")) expect(response.headers.get("content-type")).toBe("application/manifest+json")
+        if (path.endsWith(".webmanifest"))
+          expect(response.headers.get("content-type")).toBe("application/manifest+json")
 
-      if (path.endsWith(".png")) expect(response.headers.get("content-type")).toBe("image/png")
+        if (path.endsWith(".png")) expect(response.headers.get("content-type")).toBe("image/png")
 
-      return new Uint8Array(await response.arrayBuffer())
-    })
+        return new Uint8Array(await response.arrayBuffer())
+      },
+      "/",
+    )
   } finally {
     await server.close()
   }

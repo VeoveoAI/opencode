@@ -1,3 +1,4 @@
+import { BasePath } from "@opencode/util/base-path"
 import { Database } from "@opencode/core/database/database"
 import { V1Migration } from "@opencode/core/database/v1-migration"
 import { App } from "@opencode/core/app"
@@ -158,7 +159,7 @@ function makeRoutes(
   // Runtime-profile replacements (e.g. workerd) applied after the standard set, so later entries win.
   overrides: LayerNode.Replacements,
 ) {
-  const auth = ServerAuth.Config.configLayer({ password })
+  const auth = ServerAuth.Config.configLayer({ password, basePath: BasePath.normalize("basePath" in options ? options.basePath as string | undefined : undefined) })
   // Code Mode `opencode://` fetches go straight to this router, set once the router below is built. They carry the
   // server's own credential, added here after the script handed the request over, so the script never sees it.
   const credential = Option.map(password, (value) => `Basic ${Base64.encode(`opencode:${value}`)}`)

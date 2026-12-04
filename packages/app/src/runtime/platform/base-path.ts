@@ -1,5 +1,7 @@
+import { BasePath } from "@opencode/util/base-path"
+
 /** The path a build is served under, such as `/opencode`, without a trailing slash; empty at the root. */
-export const basePath = normalizeBasePath(import.meta.env.BASE_URL)
+export const basePath = normalizeBasePath(BasePath.current())
 
 export function normalizeBasePath(base: string | undefined) {
   const trimmed = (base ?? "").replace(/^\/+|\/+$/g, "")
@@ -26,3 +28,6 @@ export function stripBasePath(path: string, base = basePath) {
 
   return path
 }
+
+/** Domain routes stay mount-independent under the native base-aware router. */
+export const routePath = (pathname: string) => stripBasePath(pathname)
