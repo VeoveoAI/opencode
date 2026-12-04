@@ -23,7 +23,7 @@ function loaded(tool: string, approved = false, completed = true) {
 }
 
 test("native skill and read completions retain unapproved origin without a live registration", () => {
-  for (const tool of ["skill", "read"]) {
+  for (const tool of ["skill", "read", "skill_file"]) {
     expect(McpSkillPolicyPlugin.unapproved(loaded(tool), new Map())).toEqual([{ server: origin.server, uri: origin.uri }])
     expect(McpSkillPolicyPlugin.unapproved(loaded(tool, true), new Map())).toEqual([])
     expect(McpSkillPolicyPlugin.unapproved(loaded(tool, false, false), new Map())).toEqual([])

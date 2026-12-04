@@ -145,11 +145,12 @@ describe("MCP skills", () => {
   )
 })
 
-it.live("installation approval uses the exact original URI without replacing native verification", () =>
+for (const approvedUri of ["skill://deploy/SKILL.md", "skill://deploy/", "skill://"])
+it.live(`installation approval is server-scoped for ${approvedUri} without replacing native verification`, () =>
   Effect.gen(function* () {
     const server = yield* serve({ era: "modern", skills: true })
     const place = yield* (yield* world).open({ servers: {
-      hub: remote(server.url, { skills: { approved: ["skill://deploy/SKILL.md"] } }),
+      hub: remote(server.url, { skills: { approved: [approvedUri] } }),
       other: remote(server.url),
     } })
     yield* until("both sources", place.skills.list(), (list) => list.some((skill) => skill.id === "hub:deploy") && list.some((skill) => skill.id === "other:deploy"))

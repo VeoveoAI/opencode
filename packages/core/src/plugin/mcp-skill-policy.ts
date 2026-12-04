@@ -9,7 +9,7 @@ import type { SessionMessage } from "../session/message.js"
 import { Skill } from "../skill.js"
 
 const gated = new Set(["shell", "execute", "subagent"])
-const loaders = new Set(["skill", "read"])
+const loaders = new Set(["skill", "read", "skill_file"])
 const decodeLoaded = Schema.decodeUnknownOption(
   Schema.Struct({ server: Schema.String, uri: Schema.String, approved: Schema.Boolean }),
 )

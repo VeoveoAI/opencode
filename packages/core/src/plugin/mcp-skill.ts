@@ -123,7 +123,7 @@ export const Plugin = define({
             ]),
           ),
           { type: "mcp", server: skill.server, version: skill.version, uri: skill.entry.uri,
-            approved: policy?.servers?.[skill.server]?.skills?.approved?.includes(skill.entry.uri) ?? false },
+            approved: policy?.servers?.[skill.server]?.skills?.approved?.some((item) => item.endsWith("/") ? skill.entry.uri.startsWith(item) : skill.entry.uri === item) ?? false },
         )
       }
     })
