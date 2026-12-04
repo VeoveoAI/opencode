@@ -15,7 +15,6 @@ import { showToast } from "@/shell/notifications/toast"
 import { useSessionExporter } from "@/session/commands/export-session"
 import { usePlatform } from "@/runtime/platform/platform"
 import type { SessionModel } from "@/session/model"
-import type { SessionRevert } from "@/session/revert"
 import { usePluginClaims, usePluginScoped } from "@/runtime/plugin/commands"
 import type { Region } from "@/runtime/plugin/panels"
 import { sideTabShortcuts } from "@/runtime/plugin/closed-tabs"
@@ -57,7 +56,6 @@ export type SessionCommandContext = {
   }
   navigateMessageByOffset: (offset: number) => void
   jumpToMessage: (id: string) => void
-  revert: Pick<SessionRevert, "undo" | "redo" | "canUndo" | "canRedo">
   focusInput: () => void
   // The composer's model, which a compaction runs with.
   model: () => { id: string; providerID: string; variant?: string } | undefined
@@ -522,9 +520,6 @@ export const useSessionCommands = (actions: SessionCommandContext) => {
     })
   }
 
-  const undo = actions.revert.undo
-  const redo = actions.revert.redo
-
   const compact = () => {
     const sessionID = actions.session.identity.params.id
 
@@ -549,22 +544,6 @@ export const useSessionCommands = (actions: SessionCommandContext) => {
       title: language.t("command.session.new"),
       slash: "new",
       onSelect: (source) => command.trigger("tab.new", source),
-    }),
-    sessionCommand({
-      id: "session.undo",
-      title: language.t("command.session.undo"),
-      description: language.t("command.session.undo.description"),
-      slash: "undo",
-      disabled: !canUndo(),
-      onSelect: undo,
-    }),
-    sessionCommand({
-      id: "session.redo",
-      title: language.t("command.session.redo"),
-      description: language.t("command.session.redo.description"),
-      slash: "redo",
-      disabled: !canRedo(),
-      onSelect: redo,
     }),
     sessionCommand({
       id: "session.compact",

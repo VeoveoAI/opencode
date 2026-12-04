@@ -17,7 +17,7 @@ export type TimelinePendingActions = Omit<PendingActions, "status"> & {
 /** A timeline's message actions. A child session's timeline only opens attachments. */
 export function createTimelineActions(
   view: TimelineActionsView,
-  actions: Required<Pick<SessionUserActions, "revert" | "fork" | "chooseModel" | "openAttachment">> & {
+  actions: Required<Pick<SessionUserActions, "fork" | "chooseModel" | "openAttachment">> & {
     pending: TimelinePendingActions
   },
 ): SessionUserActions {
@@ -31,10 +31,8 @@ export function createTimelineActions(
     remove: actions.pending.remove,
   }
 
+  // VeoveoAI fork: no per-message revert; Lore owns history and undo (see VEOVEO_FORK.md).
   return {
-    get revert() {
-      return view.isChild() ? undefined : actions.revert
-    },
     get fork() {
       return view.isChild() ? undefined : actions.fork
     },
