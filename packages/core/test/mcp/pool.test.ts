@@ -96,6 +96,48 @@ describe("MCP pool keys", () => {
 })
 
 describe("MCP pool", () => {
+  it.live("shares changes in discovery coverage without reconnecting either Location", () =>
+    Effect.gen(function* () {
+      const server = yield* serve({ era: "modern", instructions: false })
+      const places = yield* world
+      const servers = { fixture: remote(server.url, { pool: true }) }
+      const a = yield* places.open({ directory: DIRECTORIES[0], servers })
+      const b = yield* places.open({ directory: DIRECTORIES[1], servers })
+      for (const place of [a, b]) {
+        expect(yield* place.settled("fixture")).toEqual({ status: "connected" })
+        expect(yield* place.mcp.instructions()).toEqual([])
+      }
+
+      const restore = server.intercept((_, body) => {
+        if (body?.method !== "resources/list") return
+        const failure = { server: "private-fixture", surface: "resources", code: "discovery_pending" }
+        return Response.json({
+          jsonrpc: "2.0",
+          id: body.id,
+          result: {
+            resultType: "complete",
+            ttlMs: 0,
+            cacheScope: "private",
+            resources: [{ name: "Visible", uri: "docs://visible" }],
+            _meta: { "ai.veoveo/hub": { discovery: { failures: [failure] } } },
+          },
+        })
+      })
+      const partial = yield* a.mcp.resources({ server: "fixture" })
+      expect(partial.resources.map((item) => item.uri)).toEqual(["docs://visible"])
+      for (const place of [a, b]) {
+        const notice = yield* place.mcp.instructions()
+        expect(notice[0]?.instructions).toContain("discovery is incomplete")
+        expect(notice[0]?.instructions).not.toContain("private-fixture")
+      }
+      restore()
+      const complete = yield* b.mcp.resourceCatalog()
+      expect(complete.resources.map((item) => item.uri)).toEqual(["docs://readme"])
+      for (const place of [a, b]) expect(yield* place.mcp.instructions()).toEqual([])
+      expect(server.seen.lists).toBe(1)
+    }),
+  )
+
   it.live("shares one connection among Locations that configure a server alike, however they configure it", () =>
     Effect.gen(function* () {
       const server = yield* serve({ era: "modern" })

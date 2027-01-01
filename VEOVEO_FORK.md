@@ -58,6 +58,12 @@ server's optional instructions and never copy provider text into the notice.
 A partially available list keeps its usable entries. A complete refresh
 clears the notice for that list. A failed refresh cannot prove completion.
 
+When several Locations share an HTTP connection, each reads coverage
+from that connection when assembling model instructions. A Location's
+elicitation handler belongs to that Location. Binding it must preserve
+the live coverage of the underlying connection. Check both Locations
+after a partial list and after a complete list on the same connection.
+
 Exercise a later page with missing providers, an empty intermediate page,
 withdrawal on a cursor loop and recovery on a complete refresh. Check the
 model's instructions alongside the tools it can invoke.

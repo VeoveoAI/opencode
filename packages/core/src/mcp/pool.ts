@@ -361,6 +361,10 @@ export const layer = Layer.effect(
       // event stream opened on it stops as soon as this Location releases its claim.
       const bind = (client: McpClient.Connection, released: Latch.Latch): McpClient.Connection => ({
         ...client,
+        // Spreading the connection snapshots its getter before the next catalog refresh.
+        get discoveryIncomplete() {
+          return client.discoveryIncomplete
+        },
         callTool: (request) => client.callTool({ elicitation: elicit, ...request }),
         prompt: (request) => client.prompt({ elicitation: elicit, ...request }),
         readResource: (request) => client.readResource({ elicitation: elicit, ...request }),
