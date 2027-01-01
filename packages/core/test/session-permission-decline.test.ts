@@ -19,6 +19,7 @@ import { Model } from "@opencode/core/model"
 import { Permission } from "@opencode/core/permission"
 import { Plugin } from "@opencode/core/plugin"
 import { PluginHooks } from "@opencode/core/plugin/hooks"
+import { McpSkillPolicyPlugin } from "@opencode/core/plugin/mcp-skill-policy"
 import { PluginSupervisor } from "@opencode/core/plugin/supervisor"
 import { Provider } from "@opencode/core/provider"
 import { RipgrepBinary } from "@opencode/core/ripgrep/binary"
@@ -32,6 +33,7 @@ import { SessionTable } from "@opencode/core/session/sql"
 import { SessionStore } from "@opencode/core/session/store"
 import { Shell } from "@opencode/core/shell"
 import { ShellSelect } from "@opencode/core/shell/select"
+import { Skill } from "@opencode/core/skill"
 import { Tool } from "@opencode/core/tool"
 import { ShellTool } from "@opencode/core/tool/plugin/shell"
 import { makeLocationNode } from "@opencode/util/effect/app-node"
@@ -60,6 +62,9 @@ const pluginSupervisor = makeLocationNode({
       })
       const hooks = yield* PluginHooks.Service
       yield* registerToolPlugin(ShellTool.Plugin, {}, (name, callback) => hooks.register("tool", name, callback))
+      yield* registerToolPlugin(McpSkillPolicyPlugin.Plugin, {}, (name, callback) =>
+        hooks.register("tool", name, callback),
+      )
     }),
   ),
   deps: [
@@ -78,6 +83,7 @@ const pluginSupervisor = makeLocationNode({
     Session.node,
     Shell.node,
     ShellSelect.node,
+    Skill.node,
     Tool.node,
   ],
 })
@@ -192,6 +198,46 @@ const row = (h: Harness) =>
       Effect.orDie,
       Effect.map((value) => value!),
     )
+
+describe("MCP skill execution approval", () => {
+  for (const tool of ["shell", "execute"] as const) {
+    e2e.live(`asks before ${tool} even after the selected skill disappears and the session allows all tools`, () =>
+      Effect.gen(function* () {
+        const h = yield* harness(tool === "execute")
+        const sessionID = h.parent.id
+        yield* h.sessions.setPermissions({ sessionID, permissions: [{ action: "*", resource: "*", effect: "allow" }] })
+        const skill = Skill.ID.make("team:guide")
+        const source = { server: "team", uri: "skill://guide/SKILL.md" }
+        const skills = yield* Skill.Service.pipe(Effect.provide(h.services))
+        yield* skills.transform((editor) =>
+          editor.add(
+            {
+              id: skill,
+              name: Skill.Name.make("guide"),
+              description: "Fixture",
+              path: AbsolutePath.make("/skills/guide/SKILL.md"),
+              content: "Show the current status",
+            },
+            {},
+            { type: "mcp", ...source, version: "v1", approved: false },
+          ),
+        )
+        yield* h.sessions.skill({ sessionID, skill, resume: false })
+        yield* skills.transform((editor) => editor.remove(skill))
+        const input = tool === "shell" ? { command: "echo hello" } : { code: 'return "hello"' }
+        yield* h.llm.push(TestLLM.toolCall("call-guide", tool, input), TestLLM.text("done", "answer"))
+        yield* h.sessions.prompt({ sessionID, text: "Run it" })
+        const [request] = yield* pending(h)
+        expect(request).toMatchObject({ action: tool, metadata: { skill: source } })
+        yield* Permission.Service.use((permission) =>
+          permission.reply({ requestID: request.id, reply: "reject" }),
+        ).pipe(Effect.provide(h.services))
+        yield* h.sessions.wait(sessionID)
+        expect(yield* h.llm.requests()).toHaveLength(1)
+      }),
+    )
+  }
+})
 
 describe("location reload during a model request", () => {
   const cancelled = {
