@@ -478,12 +478,13 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
     if (missed.delete(key)) callback()
   }
   // A version must also differ from the first list on a replacement connection.
-  const initial = Symbol()
-  const generation = { tools: initial, prompts: initial, resources: initial }
-  const listed = new Map<string, Tool>()
+  const generation = { tools: Symbol(), prompts: Symbol(), resources: Symbol() }
+  // Only a raw client before discovery has no list. An empty first list on
+  // reconnect already withdraws every previous declaration.
+  let listed: Map<string, Tool> | undefined
   const invalidate = (kind: keyof typeof changed) => {
     generation[kind] = Symbol()
-    if (kind === "tools") listed.clear()
+    if (kind === "tools") listed = new Map()
     changed[kind]()
   }
   const listChanged = (key: keyof typeof changed) => ({
@@ -1307,8 +1308,7 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
                     },
                   ]
                 })
-                listed.clear()
-                for (const tool of tools) listed.set(tool.name, tool)
+                listed = new Map(tools.map((tool) => [tool.name, tool]))
                 return Effect.forEach(
                   skipped,
                   (entry) => Effect.logWarning("skipping invalid MCP tool", { server, ...entry }),
@@ -1372,7 +1372,7 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
       callTool: (input) => {
         // Never turn a call queued against a withdrawn declaration into an ordinary
         // call with guessed headers or execution mode. The server still authorizes each call.
-        const available = () => generation.tools === initial || listed.has(input.name)
+        const available = () => listed?.has(input.name) ?? advertised("tools")
         const unavailable = () =>
           Effect.fail(new Error("Tool unavailable after a catalog change. Refresh the tool list."))
         if (!available()) return unavailable()
@@ -1397,7 +1397,7 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
                 // SDK's output check: servers return results that miss or break their own schema (Zoom
                 // answers a 204 with nothing), and failing the call would report a completed action as failed.
                 toolDefinition: {
-                  ...(listed.get(input.name) ?? { name: input.name, inputSchema: { type: "object" } }),
+                  ...(listed?.get(input.name) ?? { name: input.name, inputSchema: { type: "object" } }),
                   outputSchema: undefined,
                 } as CallToolRequestOptions["toolDefinition"],
               },
@@ -1409,7 +1409,7 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
         const ordinary = call.pipe(
           Effect.catchIf(
             (error) => connection.modern && error instanceof ProtocolError && error.code === HEADER_MISMATCH,
-            () => connection.tools().pipe(Effect.andThen(() => (listed.has(input.name) ? call : unavailable()))),
+            () => connection.tools().pipe(Effect.andThen(() => (listed?.has(input.name) ? call : unavailable()))),
           ),
         )
         // On a server that declares Tasks, a listed tool runs through the Task session, unless it mirrors arguments
@@ -1417,8 +1417,8 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
         // chosen before dispatch, and a mutation is never retried through the other one.
         const run = tasks
           ? Effect.suspend(() => {
-              const tool = listed.get(input.name)
-              return tool ? Effect.succeed(tool) : connection.tools().pipe(Effect.map(() => listed.get(input.name)))
+              const tool = listed?.get(input.name)
+              return tool ? Effect.succeed(tool) : connection.tools().pipe(Effect.map(() => listed?.get(input.name)))
             }).pipe(
               Effect.flatMap((tool): Effect.Effect<SdkCallToolResult, unknown> => {
                 if (!tool) return available() ? ordinary : unavailable()

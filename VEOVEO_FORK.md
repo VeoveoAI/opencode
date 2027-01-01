@@ -34,6 +34,12 @@ dispatch and parameter headers. A reply started before the change cannot repopul
 either copy. Refreshes use the existing connection, list requests, bounded retries and
 catalog events.
 
+A connection's first successful tool list governs dispatch immediately,
+including when it is empty. A reconnect can replace a populated list
+before any notification. Check that a pending call for an omitted tool
+sends no request even if the endpoint would still accept it. A later
+listing can make that tool callable again.
+
 Each notification invalidates the listed declarations immediately. While a
 refresh waits for its connection lock, further changes to that same list
 share the queued read. Once it starts, another change requires one fresh

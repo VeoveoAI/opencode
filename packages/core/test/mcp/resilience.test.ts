@@ -21,6 +21,36 @@ const open = (fake: ReturnType<typeof fakeStdio>) =>
 const echo = (place: Place) => place.mcp.callTool({ server: "fixture", name: "echo" })
 
 describe("MCP reconnect", () => {
+  it.live("refuses a previously listed tool omitted on reconnect before the first notification", () =>
+    Effect.gen(function* () {
+      const hub = yield* serve({ era: "modern" })
+      const place = yield* (yield* world).open({ servers: { fixture: remote(hub.url) } })
+      expect(yield* place.settled("fixture")).toEqual({ status: "connected" })
+      expect((yield* echo(place)).isError).toBe(false)
+      yield* place.mcp.disconnect("fixture")
+      // The old endpoint still accepts calls even though the replacement list omits echo.
+      const restore = hub.intercept((_, body) => {
+        if (body?.method !== "tools/list") return
+        return Response.json({
+          jsonrpc: "2.0",
+          id: body.id,
+          result: { resultType: "complete", ttlMs: 0, cacheScope: "private", tools: [] },
+        })
+      })
+      yield* place.mcp.connect("fixture")
+      expect(yield* place.settled("fixture")).toEqual({ status: "connected" })
+      expect(yield* place.mcp.tools()).toEqual([])
+      const attempt = yield* echo(place).pipe(Effect.result)
+      expect(hub.seen.calls).toEqual(["echo"])
+      expect(attempt._tag).toBe("Failure")
+      restore()
+      hub.toolsChanged()
+      yield* until("restored echo", place.mcp.tools(), (tools) => tools.some((tool) => tool.name === "echo"))
+      expect((yield* echo(place)).isError).toBe(false)
+      expect(hub.seen.calls).toEqual(["echo", "echo"])
+    }),
+  )
+
   it.effect("reads once more for a burst during a configured tool refresh", () =>
     Effect.gen(function* () {
       const fake = fakeStdio()
