@@ -325,6 +325,7 @@ export interface Connection {
   /** Display title from `serverInfo.title`, when the server provides one. */
   readonly title: string | undefined
   readonly instructions: string | undefined
+  readonly discoveryIncomplete?: boolean
   readonly tools: () => Effect.Effect<Tool[], Error>
   readonly prompts: () => Effect.Effect<Prompt[], Error>
   readonly resources: (options?: { readonly refresh?: boolean }) => Effect.Effect<Resource[], Error>
@@ -826,11 +827,49 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
       )
     // Notifications arrive outside the connection lock, including while a list is in flight.
     // A superseded response cannot supply either the displayed list or a call's declaration.
-    const currentList = <A>(kind: keyof typeof changed, what: string, run: (signal: AbortSignal) => Promise<A>) =>
+    // Each retry starts its own page walk. Never take provider text into model instructions.
+    const incomplete = new Set<string>()
+    const currentList = <A>(
+      kind: keyof typeof changed,
+      what: string,
+      run: (options: {
+        signal: AbortSignal
+        timeout: number
+        cacheMode: "bypass"
+        onListPage: (meta: unknown) => void
+      }) => Promise<A>,
+    ) =>
       Effect.suspend(() => {
         const start = generation[kind]
-        // The notification will replay when the handler is registered, even on the initial list.
-        return read(what, run).pipe(Effect.map((result) => (generation[kind] === start ? result : undefined)))
+        return read(what, async (signal) => {
+          let partial = false
+          const result = await run({
+            ...catalog,
+            signal,
+            cacheMode: "bypass",
+            onListPage(meta) {
+              if (!isRecord(meta) || !("ai.veoveo/hub" in meta)) return
+              const hub = meta["ai.veoveo/hub"]
+              const discovery = isRecord(hub) ? hub.discovery : undefined
+              if (!isRecord(discovery) || !Array.isArray(discovery.failures) || discovery.failures.length > 0)
+                partial = true
+            },
+          })
+          return { result, partial }
+        }).pipe(
+          Effect.tapError(() =>
+            Effect.sync(() => {
+              if (generation[kind] === start) incomplete.add(what)
+            }),
+          ),
+          Effect.map(({ result, partial }) => {
+            // A superseded list cannot change coverage. The queued notification will replay.
+            if (generation[kind] !== start) return undefined
+            if (partial) incomplete.add(what)
+            else incomplete.delete(what)
+            return result
+          }),
+        )
       })
     const source = (skill: SdkSkill): Skill => (target.type === "attached" ? { ...skill, attached: true } : skill)
     // The SDK answers a list for an unadvertised capability with a console.debug line plus an empty
@@ -1143,6 +1182,9 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
       protocolVersion: client.getNegotiatedProtocolVersion(),
       title: client.getServerVersion()?.title?.trim() || undefined,
       instructions: client.getInstructions()?.trim() || undefined,
+      get discoveryIncomplete() {
+        return incomplete.size > 0
+      },
       // Events are defined for 2026-07-28 only.
       events:
         options.events && client.getProtocolEra() === "modern" && client.getServerCapabilities()?.extensions?.[EVENTS]
@@ -1178,7 +1220,7 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
       skills: skills?.supported
         ? {
             list: () =>
-              currentList("resources", "list MCP skills", (signal) => skills.list({}, { ...catalog, signal })).pipe(
+              currentList("resources", "list MCP skills", (options) => skills.list({}, options)).pipe(
                 Effect.tap((result) =>
                   Effect.forEach(
                     result?.invalid ?? [],
@@ -1214,9 +1256,7 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
       // relisted an expired list before a call either.
       tools: () =>
         advertised("tools")
-          ? currentList("tools", "list MCP tools", (signal) =>
-              client.listTools(undefined, { ...catalog, cacheMode: "bypass", signal }),
-            ).pipe(
+          ? currentList("tools", "list MCP tools", (options) => client.listTools(undefined, options)).pipe(
               // Our SDK patch leaves the listed tools unchecked, so one malformed tool doesn't fail the
               // whole list; each is checked here and copied, dropping fields of the wrong type.
               Effect.flatMap((result) => {
@@ -1271,28 +1311,20 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
       // so skip the SDK response cache just like tools.
       prompts: () =>
         advertised("prompts")
-          ? currentList("prompts", "list MCP prompts", (signal) =>
-              client.listPrompts(undefined, { ...catalog, cacheMode: "bypass", signal }),
-            ).pipe(Effect.map((r) => r?.prompts ?? []))
+          ? currentList("prompts", "list MCP prompts", (options) => client.listPrompts(undefined, options)).pipe(
+              Effect.map((r) => r?.prompts ?? []),
+            )
           : Effect.succeed([]),
-      resources: (options) =>
+      resources: () =>
         advertised("resources")
-          ? currentList("resources", "list MCP resources", (signal) =>
-              client.listResources(undefined, {
-                ...catalog,
-                ...(options?.refresh ? { cacheMode: "refresh" as const } : {}),
-                signal,
-              }),
-            ).pipe(Effect.map((r) => r?.resources ?? []))
+          ? currentList("resources", "list MCP resources", (options) => client.listResources(undefined, options)).pipe(
+              Effect.map((r) => r?.resources ?? []),
+            )
           : Effect.succeed([]),
-      resourceTemplates: (options) =>
+      resourceTemplates: () =>
         advertised("resources")
-          ? currentList("resources", "list MCP resource templates", (signal) =>
-              client.listResourceTemplates(undefined, {
-                ...catalog,
-                ...(options?.refresh ? { cacheMode: "refresh" as const } : {}),
-                signal,
-              }),
+          ? currentList("resources", "list MCP resource templates", (options) =>
+              client.listResourceTemplates(undefined, options),
             ).pipe(Effect.map((r) => r?.resourceTemplates ?? []))
           : Effect.succeed([]),
       readResource: (input) => {

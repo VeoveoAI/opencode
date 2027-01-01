@@ -1547,18 +1547,26 @@ export const layer = (options?: Options) =>
           return yield* target.entry.connection.recovering(target.client, once).pipe(failed("server"))
         }),
         instructions: Effect.fn("MCP.instructions")(function* () {
+          const notice =
+            "MCP discovery is incomplete. Listed capabilities remain usable. Missing entries may still be available."
+          const describe = (instructions: string | undefined, partial?: boolean) =>
+            partial ? [instructions, notice].filter(Boolean).join("\n\n") : instructions
           // An attached client's instructions speak for its name, as its tools do; the newest live one serves.
           const clients = Array.from(attached).flatMap(([server, stack]) => {
-            const instructions = stack.at(-1)?.client.instructions
+            const client = stack.at(-1)?.client
+            const instructions = describe(client?.instructions, client?.discoveryIncomplete)
             return instructions ? [{ server, instructions }] : []
           })
           const replaced = new Set(clients.map((client) => client.server))
           return Array.from(entries)
             .flatMap(([server, entry]) => {
-              const instructions =
-                entry.connection.client?.instructions ?? McpLifecycle.retained(entry.phase)?.instructions
-              if (!instructions) return []
-              return replaced.has(server) ? [] : [{ server, instructions }]
+              if (replaced.has(server)) return []
+              const client = entry.connection.client
+              const instructions = describe(
+                client?.instructions ?? McpLifecycle.retained(entry.phase)?.instructions,
+                client?.discoveryIncomplete,
+              )
+              return instructions ? [{ server, instructions }] : []
             })
             .concat(clients)
             .toSorted((a, b) => a.server.localeCompare(b.server))

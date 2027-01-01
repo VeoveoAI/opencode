@@ -1,7 +1,16 @@
 diff --git a/dist/client-BTIWJvaF.d.mts b/dist/client-BTIWJvaF.d.mts
-index 992c6ac6471c0eceb4eb60e3a9ebc71ac98e663d..0b6814d796ed44e41a922e30a9492c0648dd47d0 100644
+index 992c6ac6471c0eceb4eb60e3a9ebc71ac98e663d..8eec79340b1848d1613b35873bcb385e06abbaab 100644
 --- a/dist/client-BTIWJvaF.d.mts
 +++ b/dist/client-BTIWJvaF.d.mts
+@@ -874,7 +874,7 @@ declare class Client extends Protocol<ClientContext> {
+    * methods' no-`cursor` auto-aggregate path. Page 1's result object is
+    * mutated in place (its items array is extended; `nextCursor` is
+    * cleared); page-1 metadata (`ttlMs`, `cacheScope`, `_meta`) is preserved.
+-   * A page with the same items and `nextCursor` as the previous page ends the walk;
++   * The page observer sees metadata before aggregation. A repeated cursor throws.
+    * {@linkcode ClientOptions.listMaxPages} is a hard cap — hitting it
+    * throws, so a partial aggregate is never cached. The
+    * captured-generation guard skips the write when a `list_changed` landed
 @@ -983,10 +983,10 @@ declare class Client extends Protocol<ClientContext> {
     * `listen()` is era-transparent for consumers that already register those.
     *
@@ -18,9 +27,18 @@ index 992c6ac6471c0eceb4eb60e3a9ebc71ac98e663d..0b6814d796ed44e41a922e30a9492c06
     *
     * On a 2025-era connection this throws a typed
 diff --git a/dist/client-yR_t4i05.d.cts b/dist/client-yR_t4i05.d.cts
-index 0326e73c02db1ebc9d07da5817a06dd7780d2be4..96b02769e3a7b0e3f0d19636e994a2ddc2f5d2a4 100644
+index 0326e73c02db1ebc9d07da5817a06dd7780d2be4..6c9def13136f9bf544087bbf5c0329fc424a44f6 100644
 --- a/dist/client-yR_t4i05.d.cts
 +++ b/dist/client-yR_t4i05.d.cts
+@@ -874,7 +874,7 @@ declare class Client extends Protocol<ClientContext> {
+    * methods' no-`cursor` auto-aggregate path. Page 1's result object is
+    * mutated in place (its items array is extended; `nextCursor` is
+    * cleared); page-1 metadata (`ttlMs`, `cacheScope`, `_meta`) is preserved.
+-   * A page with the same items and `nextCursor` as the previous page ends the walk;
++   * The page observer sees metadata before aggregation. A repeated cursor throws.
+    * {@linkcode ClientOptions.listMaxPages} is a hard cap — hitting it
+    * throws, so a partial aggregate is never cached. The
+    * captured-generation guard skips the write when a `list_changed` landed
 @@ -983,10 +983,10 @@ declare class Client extends Protocol<ClientContext> {
     * `listen()` is era-transparent for consumers that already register those.
     *
@@ -36,6 +54,32 @@ index 0326e73c02db1ebc9d07da5817a06dd7780d2be4..96b02769e3a7b0e3f0d19636e994a2dd
     * re-establish.
     *
     * On a 2025-era connection this throws a typed
+diff --git a/dist/ext/skills/index.cjs b/dist/ext/skills/index.cjs
+index a0c33f439e4554448c93a8f76755ca6cb8938965..20800032303344556130c70efc095ab4120964b1 100644
+--- a/dist/ext/skills/index.cjs
++++ b/dist/ext/skills/index.cjs
+@@ -1058,7 +1058,7 @@ var SkillsClient = class {
+ 				cursor: at
+ 			}
+ 		}, schema, options);
+-		return cursor === void 0 ? require_public.clientInternals.walkPages(this.#client, method, fetchPage, items) : fetchPage(cursor);
++		return cursor === void 0 ? require_public.clientInternals.walkPages(this.#client, method, fetchPage, items, options?.onListPage) : fetchPage(cursor);
+ 	}
+ };
+ 
+diff --git a/dist/ext/skills/index.mjs b/dist/ext/skills/index.mjs
+index b87e0c853f57beaf8635b36ad070f8f5f62d155b..eaa418b90cda933e03e343b7a057ce1dff807e32 100644
+--- a/dist/ext/skills/index.mjs
++++ b/dist/ext/skills/index.mjs
+@@ -1056,7 +1056,7 @@ var SkillsClient = class {
+ 				cursor: at
+ 			}
+ 		}, schema, options);
+-		return cursor === void 0 ? clientInternals.walkPages(this.#client, method, fetchPage, items) : fetchPage(cursor);
++		return cursor === void 0 ? clientInternals.walkPages(this.#client, method, fetchPage, items, options?.onListPage) : fetchPage(cursor);
+ 	}
+ };
+ 
 diff --git a/dist/index-BCNZS4Ap.d.mts b/dist/index-BCNZS4Ap.d.mts
 index 9dd0f80cfae3db66f0ad7762858d5e1fb217259f..23e39ec6294f70c86ba32a23657fa10b77cbe9b2 100644
 --- a/dist/index-BCNZS4Ap.d.mts
@@ -87,7 +131,7 @@ index 2050a30454739e753f91f627e23f52bb0dd7aaa8..54adc794beac07f65d817dd185b47ec2
  /**
   * Flow context handed to {@linkcode Protocol._resolveNonCompleteResult}: the
 diff --git a/dist/public-C-9H-ftO.cjs b/dist/public-C-9H-ftO.cjs
-index 2427ea1fbf85eccf15bfb804aa80a8d7381232e7..80fc0b3e1c7e3d6577e1223dcda0c5b539513c9e 100644
+index 2427ea1fbf85eccf15bfb804aa80a8d7381232e7..35e678ff2195b91c9cfd44d58059c0e7515e0540 100644
 --- a/dist/public-C-9H-ftO.cjs
 +++ b/dist/public-C-9H-ftO.cjs
 @@ -1038,7 +1038,6 @@ async function discoverMetadataWithFallback(serverUrl, wellKnownType, fetchFn, o
@@ -106,6 +150,15 @@ index 2427ea1fbf85eccf15bfb804aa80a8d7381232e7..80fc0b3e1c7e3d6577e1223dcda0c5b5
  	if (resource) authorizationUrl.searchParams.set("resource", resourceIndicatorToString(resource));
  	return {
  		authorizationUrl,
+@@ -2729,7 +2727,7 @@ var Client = class extends require_src.Protocol {
+ 	_discoverResult;
+ 	static {
+ 		clientInternals.enforceStrictCapabilities = (client) => client._enforceStrictCapabilities;
+-		clientInternals.walkPages = (client, method, fetchPage, items) => client._walkPages(method, fetchPage, items);
++		clientInternals.walkPages = (client, method, fetchPage, items, onPage) => client._walkPages(method, fetchPage, items, onPage);
+ 		clientInternals.readResource = (client, params, options) => client._readResource(params, options);
+ 	}
+ 	/**
 @@ -2833,7 +2831,16 @@ var Client = class extends require_src.Protocol {
  		}));
  		return require_src.runInputRequiredFlow({
@@ -124,7 +177,42 @@ index 2427ea1fbf85eccf15bfb804aa80a8d7381232e7..80fc0b3e1c7e3d6577e1223dcda0c5b5
  			sessionId: this.transport?.sessionId
  		}, this._inputRequiredDriverConfig, decoded, flow);
  	}
-@@ -3606,10 +3613,10 @@ var Client = class extends require_src.Protocol {
+@@ -3418,27 +3425,29 @@ var Client = class extends require_src.Protocol {
+ 				...params && { params }
+ 			}, options);
+ 		};
+-		const acc = await this._walkPages(method, fetchPage, items);
++		const acc = await this._walkPages(method, fetchPage, items, options?.onListPage);
+ 		delete acc.nextCursor;
+ 		finalize?.(acc);
+ 		if (bypass) return acc;
+ 		await this._cache.write(method, acc, generation, this._freshness(acc));
+ 		return acc;
+ 	}
+-	async _walkPages(method, fetchPage, items) {
++	async _walkPages(method, fetchPage, items, onPage) {
+ 		const acc = await fetchPage(void 0);
+ 		let cursor = acc.nextCursor;
+-		let previous = acc;
++		onPage?.(acc._meta);
++		const seen = new Set();
+ 		let pages = 1;
+ 		while (cursor !== void 0) {
+ 			if (this._listMaxPages !== 0 && pages >= this._listMaxPages) throw new require_src.SdkError(require_src.SdkErrorCode.ListPaginationExceeded, `${method}: exceeded listMaxPages (${this._listMaxPages}); server pagination did not terminate`, {
+ 				method,
+ 				listMaxPages: this._listMaxPages
+ 			});
++			if (seen.has(cursor)) throw new require_src.SdkError(require_src.SdkErrorCode.ListPaginationExceeded, `${method}: repeated list cursor`, { method });
++			seen.add(cursor);
+ 			const page = await fetchPage(cursor);
+-			if (page.nextCursor === cursor && JSON.stringify(items(page)) === JSON.stringify(items(previous))) break;
++			onPage?.(page._meta);
+ 			items(acc).push(...items(page));
+-			previous = page;
+ 			cursor = page.nextCursor;
+ 			pages++;
+ 		}
+@@ -3606,10 +3615,10 @@ var Client = class extends require_src.Protocol {
  	* `listen()` is era-transparent for consumers that already register those.
  	*
  	* `close()` tears the subscription down by aborting the listen request's
@@ -139,7 +227,7 @@ index 2427ea1fbf85eccf15bfb804aa80a8d7381232e7..80fc0b3e1c7e3d6577e1223dcda0c5b5
  	* re-establish.
  	*
  	* On a 2025-era connection this throws a typed
-@@ -3664,6 +3671,7 @@ var Client = class extends require_src.Protocol {
+@@ -3664,6 +3673,7 @@ var Client = class extends require_src.Protocol {
  		};
  		const wireTeardown = async () => {
  			requestAbort.abort();
@@ -147,7 +235,7 @@ index 2427ea1fbf85eccf15bfb804aa80a8d7381232e7..80fc0b3e1c7e3d6577e1223dcda0c5b5
  			await this.notification({
  				method: "notifications/cancelled",
  				params: { requestId: listenId }
-@@ -3762,7 +3770,7 @@ var Client = class extends require_src.Protocol {
+@@ -3762,7 +3772,7 @@ var Client = class extends require_src.Protocol {
  			const entry = typeof subscriptionId === "string" ? this._listenState.get(subscriptionId) : void 0;
  			if (entry !== void 0) {
  				const honored = this._wireCodec().validateNotification("notifications/subscriptions/acknowledged", raw);
@@ -156,7 +244,7 @@ index 2427ea1fbf85eccf15bfb804aa80a8d7381232e7..80fc0b3e1c7e3d6577e1223dcda0c5b5
  				return;
  			}
  		}
-@@ -3992,7 +4000,7 @@ var Client = class extends require_src.Protocol {
+@@ -3992,7 +4002,7 @@ var Client = class extends require_src.Protocol {
  	_excludeInvalidXMcpHeaderTools(result) {
  		if (this.getProtocolEra() !== "modern" || !this.transport || detectProbeTransportKind(this.transport) === "stdio") return;
  		const filtered = result.tools.filter((tool) => {
@@ -166,7 +254,7 @@ index 2427ea1fbf85eccf15bfb804aa80a8d7381232e7..80fc0b3e1c7e3d6577e1223dcda0c5b5
  				console.warn(`[mcp-sdk] excluding tool '${tool.name}' from tools/list: invalid x-mcp-header declaration — ${scan.reason}`);
  				return false;
 diff --git a/dist/public-CvV4ZHkX.mjs b/dist/public-CvV4ZHkX.mjs
-index fdb69ef9ee42ad4e1019cb4c9c727617286fe916..fd40db37161631cab5689f2139c7e624d8d27125 100644
+index fdb69ef9ee42ad4e1019cb4c9c727617286fe916..90d85f938d58330c1a507141773cb10ca262dbd1 100644
 --- a/dist/public-CvV4ZHkX.mjs
 +++ b/dist/public-CvV4ZHkX.mjs
 @@ -1035,7 +1035,6 @@ async function discoverMetadataWithFallback(serverUrl, wellKnownType, fetchFn, o
@@ -185,6 +273,15 @@ index fdb69ef9ee42ad4e1019cb4c9c727617286fe916..fd40db37161631cab5689f2139c7e624
  	if (resource) authorizationUrl.searchParams.set("resource", resourceIndicatorToString(resource));
  	return {
  		authorizationUrl,
+@@ -2726,7 +2724,7 @@ var Client = class extends Protocol {
+ 	_discoverResult;
+ 	static {
+ 		clientInternals.enforceStrictCapabilities = (client) => client._enforceStrictCapabilities;
+-		clientInternals.walkPages = (client, method, fetchPage, items) => client._walkPages(method, fetchPage, items);
++		clientInternals.walkPages = (client, method, fetchPage, items, onPage) => client._walkPages(method, fetchPage, items, onPage);
+ 		clientInternals.readResource = (client, params, options) => client._readResource(params, options);
+ 	}
+ 	/**
 @@ -2830,7 +2828,16 @@ var Client = class extends Protocol {
  		}));
  		return runInputRequiredFlow({
@@ -203,7 +300,42 @@ index fdb69ef9ee42ad4e1019cb4c9c727617286fe916..fd40db37161631cab5689f2139c7e624
  			sessionId: this.transport?.sessionId
  		}, this._inputRequiredDriverConfig, decoded, flow);
  	}
-@@ -3603,10 +3610,10 @@ var Client = class extends Protocol {
+@@ -3415,27 +3422,29 @@ var Client = class extends Protocol {
+ 				...params && { params }
+ 			}, options);
+ 		};
+-		const acc = await this._walkPages(method, fetchPage, items);
++		const acc = await this._walkPages(method, fetchPage, items, options?.onListPage);
+ 		delete acc.nextCursor;
+ 		finalize?.(acc);
+ 		if (bypass) return acc;
+ 		await this._cache.write(method, acc, generation, this._freshness(acc));
+ 		return acc;
+ 	}
+-	async _walkPages(method, fetchPage, items) {
++	async _walkPages(method, fetchPage, items, onPage) {
+ 		const acc = await fetchPage(void 0);
+ 		let cursor = acc.nextCursor;
+-		let previous = acc;
++		onPage?.(acc._meta);
++		const seen = new Set();
+ 		let pages = 1;
+ 		while (cursor !== void 0) {
+ 			if (this._listMaxPages !== 0 && pages >= this._listMaxPages) throw new SdkError(SdkErrorCode.ListPaginationExceeded, `${method}: exceeded listMaxPages (${this._listMaxPages}); server pagination did not terminate`, {
+ 				method,
+ 				listMaxPages: this._listMaxPages
+ 			});
++			if (seen.has(cursor)) throw new SdkError(SdkErrorCode.ListPaginationExceeded, `${method}: repeated list cursor`, { method });
++			seen.add(cursor);
+ 			const page = await fetchPage(cursor);
+-			if (page.nextCursor === cursor && JSON.stringify(items(page)) === JSON.stringify(items(previous))) break;
++			onPage?.(page._meta);
+ 			items(acc).push(...items(page));
+-			previous = page;
+ 			cursor = page.nextCursor;
+ 			pages++;
+ 		}
+@@ -3603,10 +3612,10 @@ var Client = class extends Protocol {
  	* `listen()` is era-transparent for consumers that already register those.
  	*
  	* `close()` tears the subscription down by aborting the listen request's
@@ -218,7 +350,7 @@ index fdb69ef9ee42ad4e1019cb4c9c727617286fe916..fd40db37161631cab5689f2139c7e624
  	* re-establish.
  	*
  	* On a 2025-era connection this throws a typed
-@@ -3661,6 +3668,7 @@ var Client = class extends Protocol {
+@@ -3661,6 +3670,7 @@ var Client = class extends Protocol {
  		};
  		const wireTeardown = async () => {
  			requestAbort.abort();
@@ -226,7 +358,7 @@ index fdb69ef9ee42ad4e1019cb4c9c727617286fe916..fd40db37161631cab5689f2139c7e624
  			await this.notification({
  				method: "notifications/cancelled",
  				params: { requestId: listenId }
-@@ -3759,7 +3767,7 @@ var Client = class extends Protocol {
+@@ -3759,7 +3769,7 @@ var Client = class extends Protocol {
  			const entry = typeof subscriptionId === "string" ? this._listenState.get(subscriptionId) : void 0;
  			if (entry !== void 0) {
  				const honored = this._wireCodec().validateNotification("notifications/subscriptions/acknowledged", raw);
@@ -235,7 +367,7 @@ index fdb69ef9ee42ad4e1019cb4c9c727617286fe916..fd40db37161631cab5689f2139c7e624
  				return;
  			}
  		}
-@@ -3989,7 +3997,7 @@ var Client = class extends Protocol {
+@@ -3989,7 +3999,7 @@ var Client = class extends Protocol {
  	_excludeInvalidXMcpHeaderTools(result) {
  		if (this.getProtocolEra() !== "modern" || !this.transport || detectProbeTransportKind(this.transport) === "stdio") return;
  		const filtered = result.tools.filter((tool) => {

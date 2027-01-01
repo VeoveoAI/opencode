@@ -3,8 +3,8 @@
 The base is official `v2.7.0`, commit `0bca64a044e2313bc4120aabb9b7eef995dcee1c`. The
 prior maintained fork was `b82ed84826` on `v2.4.4`. Updates replay the carried behavior
 on the released upstream source, reviewing each overlap against its current native
-implementation. The candidate branch is `replay-270`. The maintained branch remains
-`main` until promotion.
+implementation. The replay branch is `replay-270`. The maintained branch is
+`main`. Its 2.7.0 integration also carries the paging fix from `1c702d58e1`.
 
 Verify the installed Computer image separately from the source revision and the built
 package.
@@ -43,6 +43,24 @@ inventory change.
 Exercise a changed list that fails, a subsequent recovery with new declarations and a
 delayed response overtaken by withdrawal. Check the model's inventory and call dispatch
 separately. No model generation is needed for these checks.
+
+### Coverage across pages
+
+The SDK walks opaque cursors, verifies skill entries and checks tool header
+declarations. Its maintained patch lets one request observe result metadata
+on each page before aggregation. A repeated cursor fails the list. An empty
+page with another cursor continues the same request.
+
+OpenCode uses Hub discovery metadata to keep a per-connection indication
+of incomplete coverage for each list. Only the current refresh can change
+that indication. Provide a fixed notice to the model independently of the
+server's optional instructions and never copy provider text into the notice.
+A partially available list keeps its usable entries. A complete refresh
+clears the notice for that list. A failed refresh cannot prove completion.
+
+Exercise a later page with missing providers, an empty intermediate page,
+withdrawal on a cursor loop and recovery on a complete refresh. Check the
+model's instructions alongside the tools it can invoke.
 
 ## Native verified skills and explicit source policy
 
