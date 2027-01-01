@@ -13,15 +13,15 @@ export type Starting = {
 
 /**
  * Pure server lifecycle state. Invalid combinations are unrepresentable:
- * - `Disabled` cannot carry retained tools or retry backoff.
- * - `Idle` and `NeedsAuth` cannot carry retry backoff.
+ * - `Disabled` and `NeedsAuth` cannot carry retained tools or retry backoff.
+ * - `Idle` cannot carry retry backoff.
  * - `Failed` owns its error alongside optional retained tools and retry backoff.
  */
 export type Phase =
   | Starting
   | { readonly _tag: "Idle"; readonly retained?: McpResilience.Retained }
   | { readonly _tag: "Disabled" }
-  | { readonly _tag: "NeedsAuth"; readonly error: string; readonly retained?: McpResilience.Retained }
+  | { readonly _tag: "NeedsAuth"; readonly error: string }
   | {
       readonly _tag: "Failed"
       readonly error: string
@@ -35,7 +35,7 @@ export type Transition =
   | { readonly _tag: "Retain"; readonly retained?: McpResilience.Retained }
   | { readonly _tag: "Reset"; readonly retained?: McpResilience.Retained }
   | { readonly _tag: "Disabled" }
-  | { readonly _tag: "NeedsAuth"; readonly error: string; readonly retained?: McpResilience.Retained }
+  | { readonly _tag: "NeedsAuth"; readonly error: string }
   | {
       readonly _tag: "Failed"
       readonly error: string
@@ -73,7 +73,6 @@ export const next = (phase: Phase, transition: Transition): Phase => {
         case "Failed":
           return transition.retained ? phase : { ...phase, retained: undefined }
         case "NeedsAuth":
-          return transition.retained ? phase : { _tag: "NeedsAuth", error: phase.error }
         case "Disabled":
           return phase
         default:
@@ -84,7 +83,7 @@ export const next = (phase: Phase, transition: Transition): Phase => {
     case "Disabled":
       return { _tag: "Disabled" }
     case "NeedsAuth":
-      return { _tag: "NeedsAuth", error: transition.error, retained: transition.retained }
+      return { _tag: "NeedsAuth", error: transition.error }
     case "Failed":
       return {
         _tag: "Failed",
@@ -159,9 +158,9 @@ export const retained = (phase: Phase): McpResilience.Retained | undefined => {
   switch (phase._tag) {
     case "Starting":
     case "Idle":
-    case "NeedsAuth":
     case "Failed":
       return phase.retained
+    case "NeedsAuth":
     case "Disabled":
       return undefined
     default:

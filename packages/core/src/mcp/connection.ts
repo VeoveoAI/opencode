@@ -228,25 +228,32 @@ export function make(input: Input): Connection & {
         Effect.suspend(() => (current()?.client === client ? effect : Effect.void)).pipe(input.lock, Effect.ignore),
       )
 
-  // A list change invalidates the old declarations even if the bounded relist fails.
-  // The client logs the failure. Keep the connection subscribed for recovery.
+  // Background callbacks already hold the lock. A credential refusal ends the
+  // connection. Other failures withdraw only the changed list and keep listening.
+  const relist = (
+    client: McpClient.Connection,
+    kind: "tools" | "prompts" | "skills",
+    load: Effect.Effect<void, Error>,
+  ) =>
+    load.pipe(
+      Effect.andThen(input.events.changed(kind)),
+      Effect.catch((error) => {
+        if (error instanceof McpError.NeedsAuthError)
+          return input.events.closed({ status: "needs_auth", error: error.message })
+        update(client, { [kind]: [] })
+        return input.events.changed(kind)
+      }),
+    )
+
   const refreshTools = (client: McpClient.Connection) =>
     client.tools().pipe(Effect.map((tools) => update(client, { tools })))
 
   const refreshPrompts = (client: McpClient.Connection) =>
-    client.prompts().pipe(
-      Effect.orElseSucceed(() => []),
-      Effect.map((prompts) => update(client, { prompts })),
-      Effect.andThen(input.events.changed("prompts")),
-    )
+    relist(client, "prompts", client.prompts().pipe(Effect.map((prompts) => update(client, { prompts }))))
 
   const refreshSkills = (client: McpClient.Connection) =>
     client.skills
-      ? client.skills.list().pipe(
-          Effect.orElseSucceed(() => []),
-          Effect.map((skills) => update(client, { skills })),
-          Effect.andThen(input.events.changed("skills")),
-        )
+      ? relist(client, "skills", client.skills.list().pipe(Effect.map((skills) => update(client, { skills }))))
       : Effect.void
 
   // Re-establishes a connection whose HTTP session the server dropped, unless another path already
@@ -298,14 +305,7 @@ export function make(input: Input): Connection & {
     // Background refreshes (list-changed) can observe the expiry too; they do not retry, so
     // reconnect here for them. Foreground calls reconnect through `recovering`.
     client.onSessionExpired(() => input.fork(recover(client)))
-    client.onToolsChanged(() =>
-      live(
-        refreshTools(client).pipe(
-          Effect.catch(() => Effect.sync(() => update(client, { tools: [] }))),
-          Effect.andThen(input.events.changed("tools")),
-        ),
-      ),
-    )
+    client.onToolsChanged(() => live(relist(client, "tools", refreshTools(client))))
     client.onPromptsChanged(() => live(refreshPrompts(client)))
     // MCP Skills announces a changed skill list as a resource list change.
     client.onResourcesChanged(() => live(input.events.changed("resources").pipe(Effect.andThen(refreshSkills(client)))))

@@ -336,7 +336,27 @@ describe("MCP reconnect", () => {
     }),
   )
 
-  it.effect("keeps tools through needs_auth and waits for a credential change", () =>
+  it.live("ends a header-authenticated connection when a background tool refresh is refused", () =>
+    Effect.gen(function* () {
+      const server = yield* serve({ era: "modern", skills: true })
+      const fixture = remote(server.url, { protocol: "2026-07-28", headers: { Authorization: "Bearer test" } })
+      const place = yield* (yield* world).open({ servers: { fixture } })
+      yield* until("skills", place.mcp.skills(), (skills) => skills.length > 0)
+      const restore = server.intercept((_, body) =>
+        body?.method === "tools/list" ? new Response(null, { status: 401 }) : undefined,
+      )
+      server.toolsChanged()
+      yield* until("withdrawal", place.mcp.tools(), (tools) => tools.length === 0)
+      expect((yield* place.status("fixture"))?.status).toBe("needs_auth")
+      expect(yield* place.mcp.skills()).toEqual([])
+      restore()
+      server.intercept(() => new Response(null, { status: 401 }))
+      yield* place.mcp.connect("fixture")
+      expect((yield* place.status("fixture"))?.status).toBe("needs_auth")
+    }),
+  )
+
+  it.effect("withdraws tools on needs_auth and waits for a credential change", () =>
     Effect.gen(function* () {
       const denied = { value: false }
       const server = yield* serve({ era: "legacy" })
@@ -351,13 +371,13 @@ describe("MCP reconnect", () => {
       })
       yield* place.settled("fixture")
       yield* echo(place)
-      const tools = yield* place.mcp.tools()
+      expect((yield* place.mcp.tools()).length).toBeGreaterThan(0)
 
       denied.value = true
       yield* server.restart()
       yield* echo(place).pipe(Effect.flip)
       expect((yield* place.status("fixture"))?.status).toBe("needs_auth")
-      expect(yield* place.mcp.tools()).toEqual(tools)
+      expect(yield* place.mcp.tools()).toEqual([])
 
       const initializations = server.seen.initializations
       yield* TestClock.adjust("1 minute")

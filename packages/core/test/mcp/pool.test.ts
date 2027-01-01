@@ -340,8 +340,10 @@ describe("MCP pool", () => {
       // A credential the server stops taking signs both out; a new sign-in brings both back.
       token.accepted = "better"
       yield* a.mcp.callTool({ server: "fixture", name: "echo" }).pipe(Effect.flip)
-      for (const place of [a, b])
+      for (const place of [a, b]) {
         yield* until("needs_auth", place.status("fixture"), (status) => status?.status === "needs_auth")
+        expect(yield* place.mcp.tools()).toEqual([])
+      }
       yield* signIn("better")
       for (const place of [a, b])
         yield* until("sign-in", place.status("fixture"), (status) => status?.status === "connected")
@@ -352,6 +354,7 @@ describe("MCP pool", () => {
       yield* b.run(b.mcp.connect("fixture"))
       expect((yield* b.status("fixture"))?.status).toBe("needs_auth")
       yield* until("needs_auth", a.status("fixture"), (status) => status?.status === "needs_auth")
+      for (const place of [a, b]) expect(yield* place.mcp.tools()).toEqual([])
     }),
   )
 

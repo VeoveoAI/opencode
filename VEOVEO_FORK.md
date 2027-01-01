@@ -40,6 +40,16 @@ with the same name and a different schema. The same rule applies when an idle at
 client takes over. Ordinary transport resilience stays separate from an explicit
 inventory change.
 
+Treat a final HTTP 401 as a credential refusal even for a connection
+using a configured header with OAuth disabled. Apply this to connection
+setup, requests and background discovery. When a connection enters
+`needs_auth`, withdraw its tools, instructions and skills from every
+holder and remove the saved inventory for that credential.
+A cached skill body has a verified digest but needs a current
+listing or confirmation. An offline restart after refusal cannot restore
+that inventory. A successful sign-in can publish it again. Preserve other
+connections and the existing handling of individual tool scope refusals.
+
 Exercise a changed list that fails, a subsequent recovery with new declarations and a
 delayed response overtaken by withdrawal. Check the model's inventory and call dispatch
 separately. No model generation is needed for these checks.

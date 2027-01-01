@@ -161,6 +161,7 @@ const advance = (entry: ServerEntry, transition: McpLifecycle.Transition) => {
   if (
     (hadRetained && !hasRetained) ||
     transition._tag === "Disabled" ||
+    transition._tag === "NeedsAuth" ||
     ((transition._tag === "Reset" || transition._tag === "Retain") && transition.retained === undefined)
   )
     entry.tagged = undefined
@@ -745,6 +746,12 @@ export const layer = (options?: Options) =>
         return [key(cwd), key()]
       })
 
+      const forget = Effect.fnUntraced(function* (entry: ServerEntry) {
+        if (entry.identity) return
+        const keys = yield* savedKeys(entry, entry.credentialID ?? undefined)
+        yield* Effect.forEach(keys, kv.remove, { discard: true })
+      })
+
       // A server that uses an identity keeps no listing across restarts: another account (or none) could load it.
       const readSaved = Effect.fnUntraced(function* (name: ServerName, entry: ServerEntry) {
         if (entry.config.disabled || entry.identity) return undefined
@@ -802,7 +809,7 @@ export const layer = (options?: Options) =>
         retry?: McpResilience.Retry,
       ): McpLifecycle.Transition =>
         failure.status === "needs_auth"
-          ? { _tag: "NeedsAuth", error: failure.error, retained }
+          ? { _tag: "NeedsAuth", error: failure.error }
           : { _tag: "Failed", error: failure.error, retained, retry }
 
       const restart = Effect.fnUntraced(function* (entry: ServerEntry) {
@@ -831,6 +838,7 @@ export const layer = (options?: Options) =>
       ) {
         const toolsChanged = advance(entry, fail(failure, snapshotOf(entry, snapshot), { failures: 0, retryAt: 0 }))
         yield* entry.connection.stop
+        if (failure.status === "needs_auth") yield* forget(entry)
         yield* Effect.logWarning("mcp connection dropped", { server: name, error: failure.error })
         if (toolsChanged) yield* retainedChanged(name)
         yield* bus.publish(McpEvent.StatusChanged, { server: name })
@@ -987,11 +995,8 @@ export const layer = (options?: Options) =>
                         !(refusal === "answered" && entry.target.success.type === "remote")
                       ? McpResilience.nextColdStartRetry(previous, now)
                       : undefined
-                if (gone)
-                  yield* Effect.forEach(yield* savedKeys(entry, entry.credentialID ?? undefined), kv.remove, {
-                    discard: true,
-                  })
                 const toolsChanged = advance(entry, fail(failure, kept, nextRetry))
+                if (gone || failure.status === "needs_auth") yield* forget(entry)
                 if (kept) yield* Effect.logWarning("mcp reconnect failed", { server: name, error: failure.error })
                 else yield* Effect.logWarning("mcp connect failed", { server: name, status: failure })
                 if (toolsChanged) yield* retainedChanged(name)

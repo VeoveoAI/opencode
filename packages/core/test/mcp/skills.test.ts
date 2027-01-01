@@ -153,6 +153,39 @@ describe("MCP skills", () => {
     }),
   )
 
+  it.live("withdraw cached skills and saved inventory on authentication refusal", () =>
+    Effect.gen(function* () {
+      const database = path.join((yield* tmpdirScoped()).path, "opencode.db")
+      const server = yield* serve({ era: "modern", skills: true })
+      const other = yield* serve({ era: "modern" })
+      const team = remote(server.url, { protocol: "2026-07-28", headers: { Authorization: "Bearer test" } })
+      const servers = { team, other: remote(other.url) }
+      const first = yield* (yield* worldWith({ database })).open({ servers })
+      yield* until("the skill", listed(first), (ids) => ids.includes(deploy))
+      expect(yield* first.skills.content(deploy)).toContain("# Deploy")
+      expect((yield* first.mcp.instructions()).some((item) => item.server === "team")).toBe(true)
+      const remove = server.intercept(() => new Response(null, { status: 401 }))
+      yield* first.mcp.callTool({ server: "team", name: "echo" }).pipe(Effect.flip)
+      expect((yield* first.status("team"))?.status).toBe("needs_auth")
+      expect(yield* first.mcp.skills()).toEqual([])
+      expect((yield* first.mcp.instructions()).some((item) => item.server === "team")).toBe(false)
+      yield* until("withdrawal", listed(first), (ids) => !ids.includes(deploy))
+      expect(yield* first.skills.content(deploy)).toBe("")
+      yield* first.mcp.callTool({ server: "other", name: "echo" })
+      yield* first.close
+
+      remove()
+      const restore = server.intercept(() => new Response(null, { status: 501 }))
+      const second = yield* (yield* worldWith({ database })).open({ servers })
+      expect((yield* second.settled("team")).status).toBe("failed")
+      expect((yield* second.mcp.tools()).some((item) => item.server === "team")).toBe(false)
+      expect(yield* second.mcp.skills()).toEqual([])
+      restore()
+      yield* second.mcp.connect("team")
+      yield* until("the restored skill", listed(second), (ids) => ids.includes(deploy))
+    }),
+  )
+
   it.live("stay listed while their server is down, and across a restart", () =>
     Effect.gen(function* () {
       const database = path.join((yield* tmpdirScoped()).path, "opencode.db")

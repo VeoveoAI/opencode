@@ -27,7 +27,7 @@ type Follow =
   | { readonly _tag: "None" }
   | { readonly _tag: "Live"; readonly since: Since }
   | { readonly _tag: "Ended"; readonly since: Since }
-// `retained`: whether it offers the tools it last listed, which a connection sets and an explicit disconnect clears.
+// A disconnect clears the local offer. Credential refusal also clears the saved copy.
 type Expected =
   | { readonly _tag: "Closed" }
   | { readonly _tag: "Open"; status: Status; retained: boolean; follow: Follow }
@@ -143,6 +143,14 @@ function scenario(row: Row, ops: ReadonlyArray<Op>) {
     const config = remote(server.url, { pool: row.pool, oauth: undefined })
     const model: Array<Expected> = [{ _tag: "Closed" }, { _tag: "Closed" }]
     const live: Array<Place | undefined> = [undefined, undefined]
+    let saved = false
+    const reach = (state: Extract<Expected, { _tag: "Open" }>, status: Status) => {
+      state.status = status
+      if (status === "connected" || status === "needs_auth") {
+        saved = status === "connected"
+        state.retained = saved
+      }
+    }
 
     // What a start reports: a pooled Location joins a connection another one holds, without a handshake.
     const start = (index: At): Status => {
@@ -152,8 +160,10 @@ function scenario(row: Row, ops: ReadonlyArray<Op>) {
     }
     const open = Effect.fnUntraced(function* (index: At) {
       live[index] = yield* places.open({ directory: DIRECTORIES[index], servers: { fixture: config } })
-      // The first Locations open while the server serves, so every later one opens with their saved listing.
-      model[index] = { _tag: "Open", status: start(index), retained: true, follow: { _tag: "None" } }
+      const status = start(index)
+      const state = { _tag: "Open", status, retained: saved, follow: { _tag: "None" } } as const
+      reach(state, status)
+      model[index] = state
     })
     // An open Location's state and service; operations on a closed one do nothing.
     const opened = (index: At) => {
@@ -234,7 +244,7 @@ function scenario(row: Row, ops: ReadonlyArray<Op>) {
           // A refused credential ends the connection, for every Location that shares it.
           if (outcome === "refused")
             for (const item of row.pool ? model : [target.state])
-              if (item._tag === "Open" && item.status === "connected") item.status = "needs_auth"
+              if (item._tag === "Open" && item.status === "connected") reach(item, "needs_auth")
           return
         }
         case "Unsubscribe": {
@@ -261,11 +271,6 @@ function scenario(row: Row, ops: ReadonlyArray<Op>) {
     // Closing every Location leaves no event stream open.
     yield* settle(server, "event streams to close", Effect.sync(server.streams), (streams) => streams.length === 0)
   }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
-}
-
-const reach = (state: Extract<Expected, { _tag: "Open" }>, status: Status) => {
-  state.status = status
-  if (status === "connected") state.retained = true
 }
 
 /** How the server answers right now. */

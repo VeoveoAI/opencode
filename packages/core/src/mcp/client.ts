@@ -118,6 +118,11 @@ const networkCode = (error: TypeError) => {
   return source instanceof Object && "code" in source && typeof source.code === "string" ? source.code : undefined
 }
 
+// With OAuth disabled a refused static header arrives as an ordinary HTTP 401.
+const needsAuth = (error: unknown) =>
+  error instanceof UnauthorizedError ||
+  (error instanceof SdkHttpError && (error.status === 401 || error.code === SdkErrorCode.ClientHttpAuthentication))
+
 // HTTP statuses and network error codes live on error properties and are lost once flattened to a message.
 const describe = (error: unknown) => {
   if (!(error instanceof Error)) return String(error)
@@ -642,11 +647,7 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
     // The server refused the credential even after a refresh, or there is none it would take: only a new login helps.
     // A 403 for more scope is left to fail the one request: servers ask for it per tool, and a new login asks for the
     // scope of the first challenge, so ending the connection would only take the server's other tools down with it.
-    if (
-      error instanceof UnauthorizedError ||
-      (error instanceof SdkHttpError && error.code === SdkErrorCode.ClientHttpAuthentication)
-    )
-      return new NeedsAuthError({ server, message: describe(error) })
+    if (needsAuth(error)) return new NeedsAuthError({ server, message: describe(error) })
     // Our SDK patch fails a request whose response stream ended once nothing is left to resume it from.
     if (error instanceof SdkError && error.code === SdkErrorCode.ResponseStreamEnded)
       return new ReplyLostError({ server })
@@ -1550,12 +1551,8 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
   const error = Cause.squash(exit.cause)
   const cause = negotiated(error)
   // A server that refuses a token it just saw refreshed needs a new login; connecting again would refresh in a loop.
-  if (
-    cause instanceof UnauthorizedError ||
-    cause instanceof InsufficientScopeError ||
-    (cause instanceof SdkHttpError && cause.code === SdkErrorCode.ClientHttpAuthentication)
-  )
-    return yield* new NeedsAuthError({ server, message: cause.message })
+  if (needsAuth(cause) || cause instanceof InsufficientScopeError)
+    return yield* new NeedsAuthError({ server, message: describe(cause) })
   if (error instanceof UnsupportedProtocolVersionError)
     return yield* new ConnectError({
       server,
@@ -1594,7 +1591,7 @@ function repeats(error: unknown): boolean {
   return (
     (error instanceof SdkError && error.code === SdkErrorCode.RequestTimeout) ||
     // Refused credentials, even without OAuth: any connection with them would be refused the same way.
-    (error instanceof SdkHttpError && (error.status === 401 || error.status === 403)) ||
+    (error instanceof SdkHttpError && error.status === 403) ||
     // The authorization server could not refresh the token for now; see McpOAuth.
     (error instanceof OAuthError && error.code === OAuthErrorCode.TemporarilyUnavailable) ||
     isTransient(error) ||
