@@ -1,3 +1,4 @@
+import { BasePath } from "@opencode/util/base-path"
 import { FSUtil } from "@opencode/util/fs-util"
 import { Effect, FileSystem } from "effect"
 import { HttpServerError, HttpServerRequest, HttpServerResponse } from "effect/http"
@@ -5,10 +6,13 @@ import { createHash } from "node:crypto"
 import { load, type AssetMap, type BrotliMap } from "../app-assets"
 
 export const handler = Effect.fn("cli.web-ui.handler")(function* (options?: {
+  readonly basePath?: string
+  readonly cache?: "offline" | "online-only"
   readonly assets?: AssetMap
   readonly brotli?: BrotliMap
   readonly immutable?: boolean
 }) {
+  const basePath = BasePath.normalize(options?.basePath)
   const fileSystem = yield* FileSystem.FileSystem
   const assets = options?.assets
     ? Effect.succeed({
@@ -36,7 +40,15 @@ export const handler = Effect.fn("cli.web-ui.handler")(function* (options?: {
         )
       return yield* assets.pipe(
         Effect.flatMap((loaded) =>
-          serveUI(request, url, loaded.files, loaded.brotli, loaded.immutable ? etags : undefined),
+          serveUI(
+            request,
+            url,
+            loaded.files,
+            loaded.brotli,
+            loaded.immutable ? etags : undefined,
+            basePath,
+            options?.cache === "online-only",
+          ),
         ),
       )
     })
@@ -48,8 +60,12 @@ function serveUI(
   assets: AssetMap,
   brotli: BrotliMap | undefined,
   etags: Map<string, string> | undefined,
+  basePath: string,
+  online: boolean,
 ) {
   const key = url.pathname.replace(/^\//, "")
+  if (online && (key === "sw.js" || key === "registerSW.js"))
+    return Effect.succeed(HttpServerResponse.empty({ status: 404, headers: { "cache-control": "private, no-store" } }))
   // A browser that takes brotli gets the embedded bytes as they are, so the server decompresses nothing. The HTML stays
   // decoded so CSP inspection (if any) can read the document directly.
   const encoded = key !== "index.html" && acceptsBrotli(request.headers["accept-encoding"]) ? brotli?.[key] : undefined
@@ -57,16 +73,30 @@ function serveUI(
   if (isStaticAssetPath(key) && requested === undefined)
     return Effect.succeed(HttpServerResponse.empty({ status: 404, headers: { "cache-control": "no-store" } }))
   const name = requested !== undefined ? key : "index.html"
-  const file = requested ?? assets["index.html"]
-  if (file === undefined) return Effect.succeed(HttpServerResponse.empty({ status: 404 }))
+  const source = requested ?? assets["index.html"]
+  if (source === undefined) return Effect.succeed(HttpServerResponse.empty({ status: 404 }))
   if (request.method !== "GET" && request.method !== "HEAD")
     return Effect.succeed(HttpServerResponse.empty({ status: 405 }))
   const html = name === "index.html"
+  // Rune resolves its relative module URLs before boot.js can normalize a deep link.
+  const file =
+    html && (basePath !== "/" || online)
+      ? Buffer.from(source)
+          .toString()
+          .replace(
+            /<meta charset="utf-8">/i,
+            () =>
+              `<meta charset="utf-8"><base href="${basePath.replaceAll("&", "&amp;")}" />` +
+              (online
+                ? `<meta name="opencode-cache" content="online-only" /><meta name="opencode-storage" content="hosted:${encodeURIComponent(basePath)}:" />`
+                : ""),
+          )
+      : source
   const etag = etagFor(etags, name, file, encoded !== undefined)
   const headers = {
     "content-type": contentType(name),
     // Rune Web filenames are unhashed (app.js, app_bg.wasm, boot.js), so every response revalidates via ETag.
-    "cache-control": "no-cache",
+    "cache-control": online ? "private, no-store" : "no-cache",
     etag,
     "content-security-policy": html
       ? cspForHtml(typeof file === "string" ? file : Buffer.from(file).toString())
@@ -75,7 +105,7 @@ function serveUI(
     ...(!html && brotli?.[name] !== undefined ? { vary: "accept-encoding" } : {}),
     ...(encoded ? { "content-encoding": "br" } : {}),
   }
-  if (matchesIfNoneMatch(request.headers["if-none-match"], etag))
+  if (!online && matchesIfNoneMatch(request.headers["if-none-match"], etag))
     return Effect.succeed(HttpServerResponse.empty({ status: 304, headers }))
   return Effect.succeed(
     request.method === "HEAD"
@@ -132,12 +162,7 @@ function contentType(name: string) {
   return FSUtil.mimeType(name)
 }
 
-function etagFor(
-  cache: Map<string, string> | undefined,
-  name: string,
-  file: string | Uint8Array,
-  brotli: boolean,
-) {
+function etagFor(cache: Map<string, string> | undefined, name: string, file: string | Uint8Array, brotli: boolean) {
   const cacheKey = `${name}\0${brotli ? "br" : "raw"}`
   const cached = cache?.get(cacheKey)
   if (cached !== undefined) return cached

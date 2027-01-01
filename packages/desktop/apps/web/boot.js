@@ -52,6 +52,8 @@ const readBoundedBody = typeof boundedBody === 'function' ? boundedBody : async 
 // (`/settings` -> `/?settings=`, `/server/local/session/ses_...` -> `/?session=ses_...`)
 // before kicking off any fetches.
 const mountPath = new URL('.', import.meta.url).pathname;
+const onlineOnly = document.querySelector('meta[name="opencode-cache"]')?.content === 'online-only';
+const storagePrefix = document.querySelector('meta[name="opencode-storage"]')?.content ?? '';
 const needsSlash = !/\/$|\.html$/.test(location.pathname);
 if (needsSlash) {
   if (location.pathname !== mountPath && location.pathname.startsWith(mountPath)) {
@@ -84,7 +86,7 @@ const hasWasm = typeof WebAssembly === 'object'
   && WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,1,111,0,3,2,1,0,6,9,1,127,0,65,1,65,2,106,11,10,23,1,21,0,253,12,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,26,11]));
 // Capture the controller at boot start so mismatch recovery can detect a replacement worker
 // that another tab began activating while this page was loading.
-const bootController = !needsSlash && navigator.serviceWorker ? (navigator.serviceWorker.controller ?? null) : null;
+const bootController = !onlineOnly && !needsSlash && navigator.serviceWorker ? (navigator.serviceWorker.controller ?? null) : null;
 
 function decodeAuthToken(raw) {
   if (raw === null) return null;
@@ -160,13 +162,13 @@ function safeStorage(kind) {
   try { return window[kind] ?? null; } catch { return null; }
 }
 function safeGetItem(kind, key) {
-  try { return safeStorage(kind)?.getItem(key) ?? null; } catch { return null; }
+  try { return safeStorage(kind)?.getItem(storagePrefix + key) ?? null; } catch { return null; }
 }
 function safeSetItem(kind, key, value) {
-  try { const s = safeStorage(kind); if (!s) return false; s.setItem(key, value); return true; } catch { return false; }
+  try { const s = safeStorage(kind); if (!s) return false; s.setItem(storagePrefix + key, value); return true; } catch { return false; }
 }
 function safeRemoveItem(kind, key) {
-  try { safeStorage(kind)?.removeItem(key); } catch {}
+  try { safeStorage(kind)?.removeItem(storagePrefix + key); } catch {}
 }
 const readJson = (kind, key, fallback) => {
   try {
@@ -327,10 +329,11 @@ function applyInitialAppearance() {
     new MutationObserver(() => dispatchTheme({ type: 'attr', value: root.dataset.scheme ?? '', systemDark: !!darkMedia?.matches }))
       .observe(root, { attributes: true, attributeFilter: ['data-scheme'] });
   }
+  const themeKeys = new Set([...THEME_KEYS].map(key => storagePrefix + key));
   const ls = isPlayground ? null : safeStorage('localStorage');
   if (ls) {
     const onThemeStorage = () => dispatchTheme({ type: 'storage', query: queryTheme, stored: readStoredScheme(), systemDark: !!darkMedia?.matches });
-    window.addEventListener('storage', ev => { if (ev.key === null || THEME_KEYS.has(ev.key)) onThemeStorage(); });
+    window.addEventListener('storage', ev => { if (ev.key === null || themeKeys.has(ev.key)) onThemeStorage(); });
     try {
       const proto = Storage.prototype;
       for (const fn of ['setItem', 'removeItem', 'clear']) {
@@ -338,7 +341,7 @@ function applyInitialAppearance() {
         if (typeof orig !== 'function') continue;
         proto[fn] = function () {
           const r = orig.apply(this, arguments);
-          if (this === ls && (fn === 'clear' || (typeof arguments[0] === 'string' && THEME_KEYS.has(arguments[0])))) {
+          if (this === ls && (fn === 'clear' || (typeof arguments[0] === 'string' && themeKeys.has(arguments[0])))) {
             try { onThemeStorage(); } catch {}
           }
           return r;
@@ -809,7 +812,7 @@ function hasWarmSentinel(prefix) {
   try {
     const s = safeStorage('localStorage');
     if (!s) return false;
-    for (let i = 0; i < s.length; i++) if (s.key(i)?.startsWith(prefix)) return true;
+    for (let i = 0; i < s.length; i++) if (s.key(i)?.startsWith(storagePrefix + prefix)) return true;
   } catch {}
   return false;
 }
@@ -1682,7 +1685,7 @@ if (!needsSlash) {
         stopWarming();
         safeRemoveItem('sessionStorage', WASM_MISMATCH_KEY);
         setStatus({ kind: 'done' });
-        registerWebSw();
+        if (!onlineOnly) registerWebSw();
         if (isSplit) ensureSplitLoader().catch(() => {});
       }, { once: true });
       bootPhase = 'start';

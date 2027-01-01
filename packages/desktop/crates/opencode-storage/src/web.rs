@@ -14,6 +14,31 @@
 //!   `touched_at` metadata.
 
 mod coalesce;
+
+// The server supplies the same opaque storage prefix to boot.js and the Wasm client.
+// Enumerating browser storage must also exclude sibling mounts, including during cleanup.
+thread_local! {
+    static PREFIX: String = web_sys::window()
+        .and_then(|win| win.document())
+        .and_then(|document| document.query_selector("meta[name=opencode-storage]").ok().flatten())
+        .and_then(|meta| meta.get_attribute("content"))
+        .unwrap_or_default();
+}
+
+fn scoped(key: &str) -> std::borrow::Cow<'_, str> {
+    PREFIX.with(|prefix| {
+        if prefix.is_empty() { key.into() } else { [prefix.as_str(), key].concat().into() }
+    })
+}
+
+fn unscoped(mut key: String) -> Option<String> {
+    PREFIX.with(|prefix| {
+        if !key.starts_with(prefix.as_str()) { return None; }
+        key.drain(..prefix.len());
+        Some(key)
+    })
+}
+
 pub(crate) mod idb;
 
 use std::cell::RefCell;
@@ -121,14 +146,14 @@ fn read_active_windows(
         active.insert(format!("opencode.window.browser.{hash:016x}.dat"));
         // Eagerly hydrate this browser tab's own sessionStorage-backed window namespace.
         if let Some(tab_id) = ss
-            .and_then(|s| s.get_item(&format!("opencode.tab_window_id.{hash:016x}")).ok().flatten())
+            .and_then(|s| s.get_item(&scoped(&format!("opencode.tab_window_id.{hash:016x}"))).ok().flatten())
             .filter(|s| !s.is_empty())
         {
             active.insert(crate::window_namespace(&tab_id));
         }
         // Eagerly hydrate the last-active server window namespace so new tabs can seed from it.
         if let Some(raw) = ls
-            .and_then(|s| s.get_item(&format!("opencode.settings:browserLastWindow.{hash:016x}")).ok().flatten())
+            .and_then(|s| s.get_item(&scoped(&format!("opencode.settings:browserLastWindow.{hash:016x}"))).ok().flatten())
         {
             let last_id = serde_json::from_str::<String>(&raw).ok().unwrap_or(raw);
             if !last_id.is_empty() {
@@ -136,7 +161,7 @@ fn read_active_windows(
             }
         }
     }
-    if let Some(raw) = ls.and_then(|ls| ls.get_item("opencode.settings:windowIds").ok().flatten())
+    if let Some(raw) = ls.and_then(|ls| ls.get_item(&scoped("opencode.settings:windowIds")).ok().flatten())
         && let Some(names) = parse_window_ids(&raw)
     {
         if names.is_empty() {
@@ -227,7 +252,7 @@ impl Storage {
         let mut seeded_settings_v3: Option<Arc<str>> = None;
         if let Some(ls) = &ls {
             for i in 0..ls.length().unwrap_or(0) {
-                let Some(full) = ls.key(i).ok().flatten() else { continue };
+                let Some(full) = ls.key(i).ok().flatten().and_then(unscoped) else { continue };
                 let Some((name, key)) = full.split_once(':') else { continue };
                 if name == FRAMES || !(name.starts_with("opencode.") || name.starts_with("plugin.") || name.starts_with("rune.")) {
                     continue;
@@ -237,7 +262,7 @@ impl Storage {
                     insert_boot_row(&mut rows, name, key, crate::cache::StateVal::Stored);
                     continue;
                 }
-                let Some(value) = ls.get_item(&full).ok().flatten() else { continue };
+                let Some(value) = ls.get_item(&scoped(&full)).ok().flatten() else { continue };
                 report.keys += 1;
                 match name {
                     PLUGINS => { cache.plugins.insert(key.to_owned(), value == "1"); }
@@ -249,7 +274,7 @@ impl Storage {
             // namespace prefix. Seed `opencode.global.dat:settings.v3` once when absent, leaving
             // the bare key intact for rollback.
             if !rows.get("opencode.global.dat").is_some_and(|m| m.contains_key("settings.v3"))
-                && let Some(raw) = ls.get_item("settings.v3").ok().flatten()
+                && let Some(raw) = ls.get_item(&scoped("settings.v3")).ok().flatten()
                 && !raw.trim().is_empty()
                 && raw.len() <= MAX_LEGACY_SETTINGS_V3_BYTES
                 && serde_json::from_str::<serde_json::Value>(&raw).ok().is_some_and(|v| v.is_object())
@@ -389,7 +414,7 @@ impl Backend {
             };
         }
         let Some(ls) = w.ls.as_ref() else { return crate::ColdRead::Unavailable };
-        match ls.get_item(&[name, ":", key].concat()) {
+        match ls.get_item(&scoped(&[name, ":", key].concat())) {
             Ok(Some(v)) => crate::ColdRead::Present(Arc::from(v)),
             Ok(None) => crate::ColdRead::Absent,
             Err(_) => crate::ColdRead::Unavailable,
@@ -427,7 +452,7 @@ fn handle(web: &Rc<RefCell<Web>>, cmd: Cmd) {
                 let w = web.borrow();
                 let Some(ls) = &w.ls else { return };
                 (0..ls.length().unwrap_or(0))
-                    .filter_map(|i| ls.key(i).ok().flatten())
+                    .filter_map(|i| ls.key(i).ok().flatten().and_then(unscoped))
                     .filter(|k| k.starts_with(&prefix))
                     .collect()
             };

@@ -122,8 +122,15 @@ export const start = Effect.fn("ServerProcess.start")(function* <E, R>(
   remoteURLs?: () => ReadonlyArray<string>,
 ) {
   const password = options.password
-  if (!password) return yield* Effect.fail(new Error("Missing server password"))
   const hostname = options.hostname ?? "127.0.0.1"
+  if (options.trustedLocalProxy) {
+    if (hostname !== "127.0.0.1" && hostname !== "::1")
+      return yield* Effect.fail(new Error("Trusted local proxy requires literal loopback hostname 127.0.0.1 or ::1"))
+    if (password !== undefined || lifecycle !== undefined)
+      return yield* Effect.fail(
+        new Error("Trusted local proxy cannot use password configuration or managed service lifecycle"),
+      )
+  } else if (!password) return yield* Effect.fail(new Error("Missing server password"))
   const port = Option.fromNullishOr(options.port)
   const shutdown = yield* Latch.make()
   const status = yield* Status.make()
@@ -134,7 +141,7 @@ export const start = Effect.fn("ServerProcess.start")(function* <E, R>(
     const host = address.family === "IPv6" ? `[${address.address}]` : address.address
     return ServerInfo.connectionURLs(`http://${host}:${address.port}`, hostname)
   }
-  const urls = () => [...localURLs(), ...(remoteURLs?.() ?? [])]
+  const urls = () => (options.trustedLocalProxy ? [] : [...localURLs(), ...(remoteURLs?.() ?? [])])
   const application = yield* Ref.make(Option.none<App>())
   // Off until the routes are up, which is when the flag can be read.
   const machinesFlag = yield* Ref.make(Effect.succeed(false))
@@ -280,7 +287,7 @@ function addressInUse(error: unknown) {
 }
 
 function dispatch(
-  password: string,
+  password: string | undefined,
   status: Status.Interface,
   application: Ref.Ref<Option.Option<App>>,
   machinesFlag: Ref.Ref<Effect.Effect<boolean>>,
@@ -288,7 +295,8 @@ function dispatch(
   urls: () => ReadonlyArray<string>,
   tmp: string,
 ): App {
-  const auth = ServerAuth.Config.of({ password: Option.some(password), username: "opencode" })
+  // No password only under a trusted local proxy, which owns admission.
+  const auth = ServerAuth.Config.of({ password: Option.fromNullishOr(password), username: "opencode" })
   return Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest
     const url = rawRequestURL(request.url)
@@ -297,7 +305,7 @@ function dispatch(
     const machines = yield* Ref.get(machinesFlag)
     const ready = state.type === "ready" && Option.isSome(app)
     if (request.method === "GET" && url?.pathname === "/api/info" && !ready) {
-      if (!(yield* authorizedRequest(request, auth))) return unauthorizedResponse(request)
+      if (ServerAuth.required(auth) && !(yield* authorizedRequest(request, auth))) return unauthorizedResponse(request)
       return yield* infoResponse(status, version, urls, tmp)
     }
     const ticket =
@@ -308,6 +316,7 @@ function dispatch(
           hasMcpClientTicketURL(url))) ||
         ((request.method === "GET" || request.method === "HEAD") && hasMachineFileTicketURL(url)))
     if (
+      ServerAuth.required(auth) &&
       !(url !== undefined && isPairingConnectURL(url)) &&
       (!ready ||
         (!ticket &&

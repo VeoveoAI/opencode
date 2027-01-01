@@ -61,6 +61,10 @@ const HttpListenerOptions = Schema.Struct({
   hostname: Schema.optional(Schema.String),
   port: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(65_535))),
   password: Schema.optional(Schema.String),
+  /** The authenticated outer gateway owns admission in foreground mode. */
+  trustedLocalProxy: Schema.optional(Schema.Boolean),
+  /** External mount only; protocol routes remain rooted. */
+  basePath: Schema.optional(Schema.String),
   cors: Schema.optional(Schema.Array(Schema.String)),
 })
 
@@ -77,4 +81,4 @@ export type ServerOptions = typeof ServerOptions.Type
  * check and the simulation switch. There is no `hostname`, `port` or `password`: nothing binds, and the embedder
  * owns access control.
  */
-export type EmbeddedRoutesOptions = AppOptions & Pick<ServerOptions, "cors" | "simulation">
+export type EmbeddedRoutesOptions = AppOptions & Pick<ServerOptions, "cors" | "simulation" | "basePath">

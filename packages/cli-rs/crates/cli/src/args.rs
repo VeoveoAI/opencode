@@ -541,6 +541,7 @@ pub static ROOT: Spec = Spec::new("opencode", "OpenCode command line interface")
             ).alias(&["y"])),
         ]),
         Spec::new("serve", "Start the v2 API and web server").params(&[
+            Param::Flag(string("base-path", "External URL mount path stripped by an HTTP gateway")),
             Param::Flag(string("hostname", "")),
             Param::Flag(int("port", "").check(Check::Between(0, 65_535))),
             Param::Flag(
@@ -550,6 +551,10 @@ pub static ROOT: Spec = Spec::new("opencode", "OpenCode command line interface")
             ),
             Param::Flag(boolean("service", "")),
             Param::Flag(boolean("stdio", "")),
+            Param::Flag(boolean(
+                "trusted-local-proxy",
+                "Delegate authentication to a trusted local proxy (foreground, literal loopback only)",
+            )),
         ]),
     ]);
 

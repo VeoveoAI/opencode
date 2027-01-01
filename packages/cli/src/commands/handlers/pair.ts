@@ -32,7 +32,7 @@ export default Runtime.handler(
     if (input.remote) yield* ServiceConfig.assertRemoteAllowed(client)
     const urls = yield* pairingURLs(client, input)
     const pairing = yield* Effect.tryPromise({ try: () => client.server.pair(), catch: (cause) => cause })
-    const links = urls.map((url) => new URL(`/auth/connect/${pairing.code}`, url).href)
+    const links = urls.map((url) => new URL(`auth/connect/${pairing.code}`, `${url.replace(/\/+$/, "")}/`).href)
     // Loopback URLs are useless to the scanning device, so the QR code only carries reachable addresses.
     const remote = urls.filter((url) => !isLoopback(new URL(url).hostname))
     process.stdout.write(

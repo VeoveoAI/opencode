@@ -134,7 +134,7 @@ fn snapshot_draft_journal(web: &Rc<RefCell<Web>>) {
     }
     let Some(ls) = ls else { return };
     let mut map: Map<String, JsonValue> = ls
-        .get_item(DRAFT_JOURNAL_KEY)
+        .get_item(&super::scoped(DRAFT_JOURNAL_KEY))
         .ok()
         .flatten()
         .and_then(|raw| serde_json::from_str::<Map<String, JsonValue>>(&raw).ok())
@@ -159,14 +159,14 @@ fn snapshot_draft_journal(web: &Rc<RefCell<Web>>) {
         map.insert(k, val);
     }
     if let Ok(encoded) = serde_json::to_string(&map)
-        && ls.set_item(DRAFT_JOURNAL_KEY, &encoded).is_err()
+        && ls.set_item(&super::scoped(DRAFT_JOURNAL_KEY), &encoded).is_err()
     {
         let tombstones: Map<String, JsonValue> =
             map.into_iter().filter(|(_, v)| v.is_null()).collect();
         if !tombstones.is_empty()
             && let Ok(compact) = serde_json::to_string(&tombstones)
         {
-            let _ = ls.set_item(DRAFT_JOURNAL_KEY, &compact);
+            let _ = ls.set_item(&super::scoped(DRAFT_JOURNAL_KEY), &compact);
         }
     }
 }
@@ -186,9 +186,9 @@ fn clear_draft_journal_keys(web: &Rc<RefCell<Web>>, committed: &[String]) {
         return;
     }
     let Some(ls) = ls else { return };
-    let Some(raw) = ls.get_item(DRAFT_JOURNAL_KEY).ok().flatten() else { return };
+    let Some(raw) = ls.get_item(&super::scoped(DRAFT_JOURNAL_KEY)).ok().flatten() else { return };
     let Ok(mut map) = serde_json::from_str::<Map<String, JsonValue>>(&raw) else {
-        let _ = ls.remove_item(DRAFT_JOURNAL_KEY);
+        let _ = ls.remove_item(&super::scoped(DRAFT_JOURNAL_KEY));
         return;
     };
     let mut changed = false;
@@ -201,9 +201,9 @@ fn clear_draft_journal_keys(web: &Rc<RefCell<Web>>, committed: &[String]) {
         return;
     }
     if map.is_empty() {
-        let _ = ls.remove_item(DRAFT_JOURNAL_KEY);
+        let _ = ls.remove_item(&super::scoped(DRAFT_JOURNAL_KEY));
     } else if let Ok(encoded) = serde_json::to_string(&map) {
-        let _ = ls.set_item(DRAFT_JOURNAL_KEY, &encoded);
+        let _ = ls.set_item(&super::scoped(DRAFT_JOURNAL_KEY), &encoded);
     }
 }
 
@@ -216,7 +216,7 @@ pub(super) fn replay_draft_journal(
     cache: &mut crate::cache::Cache,
 ) -> Vec<(String, Option<Arc<str>>, u64)> {
     let Some(ls) = ls else { return Vec::new() };
-    let Some(raw) = ls.get_item(DRAFT_JOURNAL_KEY).ok().flatten() else { return Vec::new() };
+    let Some(raw) = ls.get_item(&super::scoped(DRAFT_JOURNAL_KEY)).ok().flatten() else { return Vec::new() };
     let Ok(map) = serde_json::from_str::<Map<String, JsonValue>>(&raw) else { return Vec::new() };
     let mut replay = Vec::new();
     for (doc_key, val) in map {
@@ -321,7 +321,7 @@ pub(super) fn handle_batch_failure(
 fn rehydrate_keys(c: &mut crate::cache::Cache, ls: &web_sys::Storage, name: &str, keys: Vec<String>) {
     let (mut found, mut absent) = (BTreeMap::new(), Vec::new());
     for key in keys {
-        match ls.get_item(&[name, ":", key.as_str()].concat()) {
+        match ls.get_item(&super::scoped(&[name, ":", key.as_str()].concat())) {
             Ok(Some(v)) => { found.insert(key, Arc::<str>::from(v)); }
             Ok(None) => absent.push(key),
             Err(_) => {}
@@ -408,8 +408,9 @@ pub(super) fn load_docs(web: &Rc<RefCell<Web>>, keys: Vec<String>, done: Option<
 pub(super) fn ls_set_classified(web: &Rc<RefCell<Web>>, key: &str, value: Option<&str>) -> Result<(), (String, bool)> {
     let w = web.borrow();
     let Some(ls) = &w.ls else { return Ok(()) };
+    let key = super::scoped(key);
     value
-        .map_or_else(|| ls.remove_item(key), |v| ls.set_item(key, v))
+        .map_or_else(|| ls.remove_item(&key), |v| ls.set_item(&key, v))
         .map_err(|e| classify_js_error(&e))
 }
 

@@ -194,7 +194,7 @@ fn attach_db_lifecycle(web: &Rc<RefCell<Web>>) {
 pub(super) fn open_idb(web: &Rc<RefCell<Web>>) {
     let opening = web_sys::window()
         .and_then(|w| w.indexed_db().ok().flatten())
-        .and_then(|factory| factory.open_with_u32(DB, 1).ok());
+        .and_then(|factory| factory.open_with_u32(&super::scoped(DB), 1).ok());
     let Some(req) = opening else {
         dispatch_idb(web, IdbEvent::OpenFailed);
         return;

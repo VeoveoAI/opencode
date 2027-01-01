@@ -16,6 +16,8 @@ export const ServerHandler = HttpApiBuilder.group(Api, "server.server", (handler
     const auth = yield* ServerAuth.Config
     const denied = yield* RemoteAccess.make
     const allowed = Effect.gen(function* () {
+      if (!ServerAuth.required(auth))
+        return yield* new UnauthorizedError({ message: "Pairing is unavailable without server password authentication" })
       const message = yield* denied
       if (message !== undefined) return yield* new ForbiddenError({ message })
     })
@@ -45,7 +47,7 @@ export const ServerHandler = HttpApiBuilder.group(Api, "server.server", (handler
           // Accept: application/json and stores the token explicitly.
           const browser = request.headers.accept?.includes("text/html") === true
           if (browser) {
-            return HttpServerResponse.redirect(`/#pair=${encodeURIComponent(ctx.params.code)}`).pipe(
+            return HttpServerResponse.redirect(`${auth.basePath ?? "/"}#pair=${encodeURIComponent(ctx.params.code)}`).pipe(
               HttpServerResponse.setHeader("cache-control", "no-store"),
             )
           }
