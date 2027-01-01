@@ -1149,8 +1149,9 @@ export const layer = (options?: Options) =>
         // Closing an idle connection changes nothing visible.
         if (stack.at(-1) !== entry) return
         // Idle connections ignore tool list changes, so the one taking over lists its tools again. A short
-        // timeout keeps a half-open connection from holding the lock; it then keeps its stored tools.
+        // timeout keeps a half-open connection from holding the lock. Its old list is no longer current.
         const previous = next.tools
+        next.tools = []
         yield* next.client.tools().pipe(
           Effect.timeout(FALLBACK_LIST_TIMEOUT),
           Effect.map((tools) => {
@@ -1209,6 +1210,7 @@ export const layer = (options?: Options) =>
           // Bounded like fallback so a connection that stalls after announcing a change cannot hold the lock.
           const refresh = result.connection.tools().pipe(
             Effect.timeout(FALLBACK_LIST_TIMEOUT),
+            Effect.orElseSucceed(() => []),
             Effect.map((tools) => {
               entry.tools = toAttachedTools(name, tools)
             }),

@@ -26,6 +26,24 @@ only the published ext-tasks 0.2.2 package is added. A dropped list-change
 subscription reopens with the upstream bounded/jittered reconnect schedule and
 refreshes the lists that may have changed during the gap.
 
+## MCP discovery after a change
+
+The serving MCP owns its inventory. A list change or a reopened subscription
+invalidates the corresponding catalog. A tool change also invalidates the
+declarations used for Task dispatch and parameter headers. A reply started
+before the change cannot repopulate either copy. Refreshes use the existing
+connection, list requests, bounded retries and catalog events.
+
+If a changed list cannot be read, withdraw that list and announce the
+change. Other connections remain usable. A later successful list can restore
+entries, including a tool with the same name and a different schema. The
+same rule applies when an idle attached client takes over. Ordinary transport
+resilience stays separate from an explicit inventory change.
+
+Exercise a changed list that fails, a subsequent recovery with new declarations
+and a delayed response overtaken by withdrawal. Check the model's inventory
+and call dispatch separately. No model generation is needed for these checks.
+
 ## Native verified skills and explicit source policy
 
 Upstream owns MCP Skills confirmation, source-qualified names, exact file

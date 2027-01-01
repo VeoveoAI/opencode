@@ -387,10 +387,17 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
   }
   const closed = { callback: (_reason: string) => {} }
   const changed = { tools: () => {}, prompts: () => {}, resources: () => {} }
+  const generation = { tools: 0, prompts: 0, resources: 0 }
+  const listed = new Map<string, Tool>()
+  const invalidate = (kind: keyof typeof changed) => {
+    generation[kind]++
+    if (kind === "tools") listed.clear()
+    changed[kind]()
+  }
   const listChanged = (key: keyof typeof changed) => ({
     autoRefresh: false,
     debounceMs: 0,
-    onChanged: () => changed[key](),
+    onChanged: () => invalidate(key),
   })
 
   // Requests that bring their own elicitation handler, keyed by the signal each passes to the SDK.
@@ -687,7 +694,6 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
       }),
     )
     const catalog = { timeout: timeout?.catalog ?? DEFAULT_CATALOG_TIMEOUT }
-    const listed = new Map<string, Tool>()
     // The SDK opens the list-changed subscription once, at connect, and never reopens it. A server
     // restart or a proxy that drops the stream would end list-changed notifications for the rest of
     // the connection, so reopen it after any close but our own, backing off to every 30 s, and reload
@@ -712,9 +718,9 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
                 ),
                 Effect.tap((reopened) =>
                   Effect.sync(() => {
-                    if (reopened.honoredFilter.toolsListChanged) changed.tools()
-                    if (reopened.honoredFilter.promptsListChanged) changed.prompts()
-                    if (reopened.honoredFilter.resourcesListChanged) changed.resources()
+                    if (reopened.honoredFilter.toolsListChanged) invalidate("tools")
+                    if (reopened.honoredFilter.promptsListChanged) invalidate("prompts")
+                    if (reopened.honoredFilter.resourcesListChanged) invalidate("resources")
                   }),
                 ),
                 Effect.flatMap(keepListening),
@@ -733,6 +739,18 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
         Effect.mapError(failure),
         Effect.tapError((error) => Effect.logWarning(`failed to ${what}`, { server, error: error.message })),
       )
+    // Notifications arrive outside the connection lock, including while a list is in flight.
+    // A superseded response cannot supply either the displayed list or a call's declaration.
+    const currentList = <A>(kind: keyof typeof changed, what: string, run: (signal: AbortSignal) => Promise<A>) =>
+      Effect.suspend(() => {
+        const start = generation[kind]
+        return list(what, run).pipe(
+          Effect.filterOrFail(
+            () => generation[kind] === start,
+            () => new Error(`${what} superseded by a list change`),
+          ),
+        )
+      })
     // The SDK answers a list for an unadvertised capability with a console.debug line plus an empty
     // result, so refreshing a tools-only server prints to stdout on every catalog load. Negotiate
     // first and leave the request unmade; the result is the same empty list without the noise.
@@ -983,7 +1001,7 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
       skills: skills?.supported
         ? {
             list: () =>
-              list("list MCP skills", (signal) => skills.list({}, { ...catalog, signal })).pipe(
+              currentList("resources", "list MCP skills", (signal) => skills.list({}, { ...catalog, signal })).pipe(
                 Effect.tap((result) =>
                   Effect.forEach(
                     result.invalid,
@@ -1019,7 +1037,7 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
       // relisted an expired list before a call either.
       tools: () =>
         advertised("tools")
-          ? list("list MCP tools", (signal) =>
+          ? currentList("tools", "list MCP tools", (signal) =>
               client.listTools(undefined, { ...catalog, cacheMode: "bypass", signal }),
             ).pipe(
               // Our SDK patch leaves the listed tools unchecked, so one malformed tool doesn't fail the
@@ -1071,20 +1089,20 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
           : Effect.succeed([]),
       prompts: () =>
         advertised("prompts")
-          ? list("list MCP prompts", (signal) => client.listPrompts(undefined, { ...catalog, signal })).pipe(
-              Effect.map((r) => r.prompts),
-            )
+          ? currentList("prompts", "list MCP prompts", (signal) =>
+              client.listPrompts(undefined, { ...catalog, cacheMode: "bypass", signal }),
+            ).pipe(Effect.map((r) => r.prompts))
           : Effect.succeed([]),
       resources: () =>
         advertised("resources")
-          ? list("list MCP resources", (signal) => client.listResources(undefined, { ...catalog, signal })).pipe(
-              Effect.map((r) => r.resources),
-            )
+          ? currentList("resources", "list MCP resources", (signal) =>
+              client.listResources(undefined, { ...catalog, cacheMode: "bypass", signal }),
+            ).pipe(Effect.map((r) => r.resources))
           : Effect.succeed([]),
       resourceTemplates: () =>
         advertised("resources")
-          ? list("list MCP resource templates", (signal) =>
-              client.listResourceTemplates(undefined, { ...catalog, signal }),
+          ? currentList("resources", "list MCP resource templates", (signal) =>
+              client.listResourceTemplates(undefined, { ...catalog, cacheMode: "bypass", signal }),
             ).pipe(Effect.map((r) => r.resourceTemplates))
           : Effect.succeed([]),
       readResource: (input) => {
@@ -1101,6 +1119,10 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
           ),
         ),
       callTool: (input) => {
+        // Never turn a call queued against a withdrawn declaration into an ordinary
+        // call with guessed headers or execution mode. The server still authorizes each call.
+        if (generation.tools > 0 && !listed.has(input.name))
+          return Effect.fail(new Error("Tool unavailable after a catalog change. Refresh the tool list."))
         const meta = input.sessionID === undefined ? undefined : { "ai.opencode/sessionID": input.sessionID }
         const call = Effect.tryPromise({
           try: (signal) =>
