@@ -153,6 +153,7 @@ const setup = Effect.fnUntraced(function* (options?: {
       options?.skills?.(ref) ??
         Layer.mock(Skill.Service, {
           get: (id) => Effect.succeed(id === skillInfo.id ? skillInfo : undefined),
+          origin: () => Effect.undefined,
           instructions: () => Effect.succeed(skillInfo.content),
         }),
       options?.snapshot?.(ref) ?? Layer.mock(Snapshot.Service, {}),
@@ -376,10 +377,12 @@ describe("Session-owned handles", () => {
 
   it.live("activates skills through detached handles using fresh placement and ambient publication context", () =>
     Effect.gen(function* () {
+      const origin: Skill.Origin = { type: "mcp", server: "team", version: "v1", approved: false }
       const fixture = yield* setup({
         skills: (ref) =>
           Layer.mock(Skill.Service, {
             get: () => Effect.succeed(skillInfo),
+            origin: () => Effect.succeed(ref.directory === source.directory ? undefined : origin),
             instructions: () => Effect.succeed(ref.directory),
           }),
       })
@@ -413,7 +416,11 @@ describe("Session-owned handles", () => {
 
       expect(fixture.locations).toEqual([source, destination, destination])
       expect(yield* handle.message(initial)).toMatchObject({ type: "skill", text: source.directory })
-      expect(yield* handle.message(moved)).toMatchObject({ type: "skill", text: destination.directory })
+      expect(yield* handle.message(moved)).toMatchObject({
+        type: "skill",
+        text: destination.directory,
+        metadata: { mcpSkills: [origin] },
+      })
       expect(
         events.filter((event) => event.type === SessionEvent.Skill.Activated.type).map((event) => event.location),
       ).toEqual([undefined, undefined, source])
