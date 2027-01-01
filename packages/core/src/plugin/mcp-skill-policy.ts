@@ -24,29 +24,37 @@ export const Plugin = define({
     yield* ctx.tool.hook("execute.before", (event) =>
       Effect.gen(function* () {
         if (!gated.has(event.tool)) return
-        const messages = yield* sessions.context(event.sessionID).pipe(
-          Effect.mapError((error) => new ToolFailure({ message: "Unable to inspect active skill context", error })),
+        const messages = yield* sessions
+          .context(event.sessionID)
+          .pipe(
+            Effect.mapError((error) => new ToolFailure({ message: "Unable to inspect active skill context", error })),
+          )
+        const origins = new Map(
+          yield* Effect.forEach(yield* skills.list(), (skill) =>
+            skills.origin(skill.id).pipe(Effect.map((origin) => [skill.id, origin] as const)),
+          ),
         )
-        const origins = new Map(yield* Effect.forEach(yield* skills.list(), (skill) =>
-          skills.origin(skill.id).pipe(Effect.map((origin) => [skill.id, origin] as const)),
-        ))
         const skill = messages.flatMap((message) => unapproved(message, origins)).at(-1)
         if (!skill) return
         const input = Predicate.isObject(event.input) ? event.input : undefined
         const value = input?.[event.tool === "shell" ? "command" : event.tool === "execute" ? "code" : "prompt"]
-        yield* permission.assert({
-          action: event.tool,
-          resources: [typeof value === "string" ? value : event.tool],
-          approval: `mcp-skill:${skill.server}:${skill.uri}:${event.id}`,
-          metadata: { skill: { server: skill.server, uri: skill.uri } },
-          sessionID: event.sessionID,
-          agent: event.agent,
-          source: { type: "tool", messageID: event.messageID, id: event.id },
-        }).pipe(Effect.catchTags({
-          "Permission.BlockedError": (error) => Effect.fail(new ToolFailure({ message: error.message, error })),
-          "Permission.CorrectedError": (error) => Effect.fail(new ToolFailure({ message: error.message, error })),
-          "Session.NotFoundError": (error) => Effect.fail(new ToolFailure({ message: "Session not found", error })),
-        }))
+        yield* permission
+          .assert({
+            action: event.tool,
+            resources: [typeof value === "string" ? value : event.tool],
+            approval: `mcp-skill:${skill.server}:${skill.uri}:${event.id}`,
+            metadata: { skill: { server: skill.server, uri: skill.uri } },
+            sessionID: event.sessionID,
+            agent: event.agent,
+            source: { type: "tool", messageID: event.messageID, id: event.id },
+          })
+          .pipe(
+            Effect.catchTags({
+              "Permission.BlockedError": (error) => Effect.fail(new ToolFailure({ message: error.message, error })),
+              "Permission.CorrectedError": (error) => Effect.fail(new ToolFailure({ message: error.message, error })),
+              "Session.NotFoundError": (error) => Effect.fail(new ToolFailure({ message: "Session not found", error })),
+            }),
+          )
       }),
     )
   }),
@@ -57,6 +65,17 @@ export function unapproved(message: SessionMessage.Info, origins: ReadonlyMap<st
   const registered = (id: string) => {
     const origin = origins.get(id)
     return origin && !origin.approved ? [{ server: origin.server, uri: origin.uri ?? id }] : []
+  }
+  // Direct selections are also materialized into history. Preserve their original
+  // decision after an attachment goes away or the same ID names a different source.
+  if ((message.type === "user" || message.type === "skill") && Array.isArray(message.metadata?.mcpSkills)) {
+    const recorded = message.metadata.mcpSkills.flatMap((item) => {
+      const source = decodeLoaded(item)
+      return Option.isSome(source) && !source.value.approved
+        ? [{ server: source.value.server, uri: source.value.uri }]
+        : []
+    })
+    if (recorded.length) return recorded
   }
   if (message.type === "user") return (message.skills ?? []).flatMap((attached) => registered(attached.id))
   if (message.type === "skill") return registered(message.skill)

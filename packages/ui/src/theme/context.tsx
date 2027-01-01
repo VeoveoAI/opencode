@@ -1,5 +1,4 @@
 // @refresh reload
-import { BrowserStorage } from "@opencode/util/browser-storage"
 
 import { createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js"
 import { makeEventListener } from "@solid-primitives/event-listener"
@@ -34,6 +33,8 @@ const STORAGE_KEYS = {
   COLOR_SCHEME: "opencode-color-scheme",
   THEME_CSS_LIGHT: "opencode-theme-css-light",
   THEME_CSS_DARK: "opencode-theme-css-dark",
+  THEME_BG_LIGHT: "opencode-theme-bg-light",
+  THEME_BG_DARK: "opencode-theme-bg-dark",
 } as const
 
 const THEME_STYLE_ID = "oc-theme"
@@ -129,13 +130,10 @@ const names = new Map(
 // v2/resolve.test.ts resolves the same file as a DesktopTheme.
 const oc2Theme = oc2ThemeJson as DesktopTheme
 
-// A mounted app keeps its own theme; see BrowserStorage.
-const storageNamespace = BrowserStorage.namespace()
-
 // Storage access throws where localStorage is missing or blocked; every caller treats that as no stored value.
 function read(key: string) {
   try {
-    return localStorage.getItem(storageNamespace.key(key))
+    return localStorage.getItem(key)
   } catch {
     return null
   }
@@ -143,19 +141,21 @@ function read(key: string) {
 
 function write(key: string, value: string) {
   try {
-    localStorage.setItem(storageNamespace.key(key), value)
+    localStorage.setItem(key, value)
   } catch {}
 }
 
 function drop(key: string) {
   try {
-    localStorage.removeItem(storageNamespace.key(key))
+    localStorage.removeItem(key)
   } catch {}
 }
 
 function clear() {
   drop(STORAGE_KEYS.THEME_CSS_LIGHT)
   drop(STORAGE_KEYS.THEME_CSS_DARK)
+  drop(STORAGE_KEYS.THEME_BG_LIGHT)
+  drop(STORAGE_KEYS.THEME_BG_DARK)
 }
 
 function ensureThemeStyleElement(): HTMLStyleElement {
@@ -270,6 +270,7 @@ function applyThemeCss(theme: DesktopTheme, themeId: string, mode: ResolvedMode)
   if (meta) meta.setAttribute("content", rootBg)
 }
 
+// The preload script restores these on the next start, before the bundle runs.
 function cacheThemeVariants(theme: DesktopTheme) {
   for (const mode of ["light", "dark"] as const) {
     const isDark = mode === "dark"
@@ -278,6 +279,7 @@ function cacheThemeVariants(theme: DesktopTheme) {
     const css = themeToCss(tokens)
     const v2 = themeV2ToCss(resolveThemeVariantV2(variant, isDark))
     write(isDark ? STORAGE_KEYS.THEME_CSS_DARK : STORAGE_KEYS.THEME_CSS_LIGHT, `${css}\n  ${v2}`)
+    write(isDark ? STORAGE_KEYS.THEME_BG_DARK : STORAGE_KEYS.THEME_BG_LIGHT, getThemeCss(theme, mode).rootBg)
   }
 }
 
@@ -392,10 +394,9 @@ export const { use: useTheme, provider: ThemeProvider } = createSimpleContext({
 
     onMount(() => {
       makeEventListener(window, "storage", (e: StorageEvent) => {
-        if (e.key === storageNamespace.key(STORAGE_KEYS.THEME_ID) && e.newValue)
-          dispatch({ type: "storage.theme.changed", id: e.newValue })
+        if (e.key === STORAGE_KEYS.THEME_ID && e.newValue) dispatch({ type: "storage.theme.changed", id: e.newValue })
 
-        if (e.key === storageNamespace.key(STORAGE_KEYS.COLOR_SCHEME) && e.newValue)
+        if (e.key === STORAGE_KEYS.COLOR_SCHEME && e.newValue)
           dispatch({ type: "storage.scheme.changed", scheme: parseColorScheme(e.newValue) })
       })
 

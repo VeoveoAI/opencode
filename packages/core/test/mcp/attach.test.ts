@@ -3,20 +3,21 @@ import { InMemoryTransport, type JSONRPCMessage, type Transport } from "@modelco
 import { McpEvent } from "@opencode/schema/mcp-event"
 import { ConfigMCP } from "@opencode/schema/config/mcp"
 import { Mcp } from "@opencode/core/mcp/index"
+import { Skill } from "@opencode/core/skill"
 import { Effect, Exit, Layer, Scope } from "effect"
 import { testEffect } from "../lib/effect"
-import { INSTRUCTIONS, make } from "./fixture/server"
+import { INSTRUCTIONS, make, type Spec } from "./fixture/server"
 import { serve } from "./fixture/http"
 import { remote, until, world, type Place } from "./harness"
 
 const it = testEffect(Layer.empty)
 
 // A client-hosted fixture listing `tools` after its own, attached to `place` in `scope`.
-const attach = (place: Place, tools: string[], scope?: Scope.Scope) =>
+const attach = (place: Place, tools: string[], scope?: Scope.Scope, spec: Spec = {}) =>
   Effect.gen(function* () {
     const [client, transport] = InMemoryTransport.createLinkedPair()
     const state = { added: tools }
-    const server = make({}, state, () => void server.sendToolListChanged())
+    const server = make(spec, state, () => void server.sendToolListChanged())
     yield* Effect.promise(() => server.connect(transport))
     const attached = place.mcp.attach("client", client)
     yield* scope ? attached.pipe(Scope.provide(scope)) : attached
@@ -89,6 +90,66 @@ describe("MCP attached clients", () => {
       expect(yield* place.mcp.instructions()).toEqual([
         { server: Mcp.ServerName.make("client"), instructions: INSTRUCTIONS },
       ])
+    }),
+  )
+
+  it.live("never transfers configured approval to an attached copy of the same skill", () =>
+    Effect.gen(function* () {
+      const hub = yield* serve({ era: "modern", skills: true })
+      const place = yield* (yield* world).open({
+        servers: {
+          client: remote(hub.url, { skills: { approved: ["skill://"] } }),
+        },
+      })
+      const id = Skill.ID.make("client:deploy")
+      yield* until("the configured skill", place.skills.list(), (list) => list.some((skill) => skill.id === id))
+      const approval = place.skills.approval(id).pipe(Effect.map((result) => result.approval))
+      expect(yield* approval).toBeUndefined()
+      const copy = yield* attach(place, [], undefined, { skills: true })
+      yield* until("independent approval", approval, (key) => !!key?.startsWith("client:deploy@sha256:"))
+      yield* copy.disconnect
+      yield* until("configured approval restored", approval, (key) => key === undefined)
+    }),
+  )
+
+  it.live("expose their skills while attached, stack them, and stay quiet when they offer none", () =>
+    Effect.gen(function* () {
+      const place = yield* (yield* world).open({})
+      const skillIds = () => place.skills.list().pipe(Effect.map((list) => list.map((skill) => skill.id)))
+      const skillChanges = () =>
+        place.published(Mcp.SkillsChanged).filter((event) => event.data.server === "client").length
+      const deploy = Skill.ID.make("client:deploy")
+      const release = Skill.ID.make("client:release")
+
+      const plain = yield* attach(place, ["plain"])
+      expect(yield* place.mcp.skills()).toEqual([])
+      expect(
+        (yield* place.mcp.getSkill({ server: "client", uri: "skill://deploy/SKILL.md" }).pipe(Effect.flip)).message,
+      ).toBe('MCP server "client" does not offer skills')
+      yield* plain.disconnect
+      yield* until(
+        "the plain detach",
+        Effect.sync(() => changes(place)),
+        (count) => count === 2,
+      )
+
+      const first = yield* attach(place, [], undefined, { skills: true })
+      yield* until("the skill", skillIds(), (ids) => ids.includes(deploy))
+      yield* until("the skill change", Effect.sync(skillChanges), (count) => count >= 1)
+      expect(skillChanges()).toBe(1)
+      expect(yield* place.skills.content(deploy)).toBe("# Deploy\n\nRun scripts/run.sh.\n")
+      expect(yield* place.skills.resolve("client:skill://billing/disputes/SKILL.md")).toMatchObject({
+        id: Skill.ID.make("client:billing.disputes"),
+      })
+
+      const second = yield* attach(place, [], undefined, { skills: [{ path: "release" }] })
+      yield* until("the stacked skill", skillIds(), (ids) => ids.includes(release) && !ids.includes(deploy))
+
+      yield* second.disconnect
+      yield* until("the fallback skill", skillIds(), (ids) => ids.includes(deploy) && !ids.includes(release))
+
+      yield* first.disconnect
+      yield* until("the last skill to go", skillIds(), (ids) => ids.length === 0)
     }),
   )
 

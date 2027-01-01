@@ -23,7 +23,7 @@ export const Protocol = Schema.Literals(["legacy", "auto", "2026-07-28"]).annota
     'MCP protocol negotiation. "auto" (default) probes for the 2026-07-28 revision and falls back to legacy when the server does not support it. "legacy" opens with the initialize handshake and speaks protocol revisions up to 2025-11-25. "2026-07-28" requires that revision and fails otherwise.',
 })
 
-/** Installation approval of exact MCP SKILL.md URIs; other sources require interactive approval. */
+/** Server approval covers exact MCP SKILL.md URIs and trailing-slash URI prefixes. */
 export class SkillsConfig extends Schema.Class<SkillsConfig>("Mcp.SkillsConfig")({
   approved: Schema.Array(Schema.String).pipe(optional),
 }) {}
@@ -65,6 +65,10 @@ export class RemoteConfig extends Schema.Class<RemoteConfig>("Mcp.RemoteConfig")
   url: Schema.String,
   headers: Schema.Record(Schema.String, Schema.String).pipe(optional),
   oauth: Schema.Union([OAuthConfig, Schema.Literal(false)]).pipe(optional),
+  identity: Schema.String.pipe(optional).annotate({
+    description:
+      "ID of an entry in `identities` whose token is sent as `Authorization: Bearer <token>`, instead of the server's own OAuth.",
+  }),
   disabled: Schema.Boolean.pipe(optional),
   codemode: Schema.Boolean.pipe(optional).annotate({
     description: "Expose this server's tools through Code Mode. Defaults to true.",
@@ -74,7 +78,7 @@ export class RemoteConfig extends Schema.Class<RemoteConfig>("Mcp.RemoteConfig")
   skills: SkillsConfig.pipe(optional),
   pool: Schema.Boolean.pipe(optional).annotate({
     description:
-      'Share one connection to this server across every directory that configures it identically, instead of one per directory. Only connections that negotiate the 2026-07-28 revision are shared; an unset "protocol" becomes "auto", and "legacy" never shares. Defaults to false.',
+      'Share one connection to this server across every directory that configures it identically, instead of one per directory. Only connections that negotiate the 2026-07-28 revision are shared; an unset "protocol" becomes "auto", and "legacy" never shares. Defaults to true.',
   }),
 }) {}
 
@@ -154,18 +158,22 @@ export const ResourceCatalog = Schema.Struct({
   templates: Schema.Array(ResourceTemplate),
 }).annotate({ identifier: "Mcp.ResourceCatalog" })
 
+const Meta = Schema.Record(Schema.String, Schema.Json)
+
 export const ResourceContentPart = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("text"),
     uri: Schema.String,
     text: Schema.String,
     mimeType: optional(Schema.String),
+    _meta: optional(Meta),
   }),
   Schema.Struct({
     type: Schema.Literal("blob"),
     uri: Schema.String,
     blob: Schema.String,
     mimeType: optional(Schema.String),
+    _meta: optional(Meta),
   }),
 ]).pipe(Schema.toTaggedUnion("type"), Schema.annotate({ identifier: "Mcp.ResourceContentPart" }))
 export type ResourceContentPart = typeof ResourceContentPart.Type
@@ -176,3 +184,17 @@ export const ResourceContent = Schema.Struct({
   uri: Schema.String,
   contents: Schema.Array(ResourceContentPart),
 }).annotate({ identifier: "Mcp.ResourceContent" })
+
+/** The MCP Apps extension, which servers check before attaching views to their tools. */
+export const APP_EXTENSION = "io.modelcontextprotocol/ui"
+/** The type of an MCP App's view, an HTML document. */
+export const APP_MIME = "text/html;profile=mcp-app"
+
+/** A tool result as an MCP App's view receives it, with the server's own content blocks. */
+export interface AppCallResult extends Schema.Schema.Type<typeof AppCallResult> {}
+export const AppCallResult = Schema.Struct({
+  isError: Schema.Boolean,
+  content: Schema.Array(Meta),
+  structuredContent: optional(Schema.Json),
+  _meta: optional(Meta),
+}).annotate({ identifier: "Mcp.AppCallResult" })

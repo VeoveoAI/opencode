@@ -89,6 +89,11 @@ export type Origin = {
   readonly approved?: boolean
 }
 
+/** The catalog may change while the person is reviewing a permission request. */
+export function sameSource(previous: Origin | undefined, current: Origin | undefined) {
+  return previous?.version === current?.version && previous?.approved === current?.approved
+}
+
 export const available = (skills: ReadonlyArray<Info>, policy: PermissionPolicy.Policy) =>
   skills.filter((skill) => PermissionPolicy.evaluate(policy, "skill", skill.id).effect !== "deny")
 
@@ -333,7 +338,9 @@ const layer = Layer.effect(
         }
         return undefined
       }),
-      origin: Effect.fn("Skill.origin")(function* (id) { return state.get().entries.get(id)?.origin }),
+      origin: Effect.fn("Skill.origin")(function* (id) {
+        return state.get().entries.get(id)?.origin
+      }),
       approval: Effect.fn("Skill.approval")(function* (id) {
         const origin = state.get().entries.get(id)?.origin
         if (!origin) return { resources: [id], save: [id] }

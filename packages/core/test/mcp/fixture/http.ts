@@ -98,6 +98,7 @@ export const serve = (spec: Spec & { readonly era: Era }) =>
       }
       return {
         url: http.url.href,
+        toolsChanged: () => (modern ? modern.notify.toolsChanged() : changed()),
         state,
         seen,
         /** Whether a request is still waiting for its response, so a test should not move its clock yet. */
@@ -183,7 +184,11 @@ function events(
       id: body.id,
       result: {
         resultType: "complete",
-        events: [{ name: "job.finished", delivery: ["push"], inputSchema: {}, payloadSchema: {} }],
+        events: [
+          { name: "job.finished", delivery: ["push"], inputSchema: {}, payloadSchema: {} },
+          { name: "job.polled", delivery: ["poll"], inputSchema: {}, payloadSchema: {} },
+          { name: "job.webhook", delivery: ["webhook"], inputSchema: {}, payloadSchema: {} },
+        ],
       },
     })
   if (body.method !== "events/stream") return undefined

@@ -99,7 +99,7 @@ export class TaskClient extends Client {
 
   override _outboundMetaEnvelope() {
     const taskListen = this.taskListen
-    // Client 2.3.1 constructs listen metadata synchronously. Consume before transport.send so
+    // Client 2.4 constructs listen metadata synchronously. Consume before transport.send so
     // reentrant ordinary requests cannot accidentally advertise Tasks support.
     this.taskListen = false
     const meta = super._outboundMetaEnvelope()

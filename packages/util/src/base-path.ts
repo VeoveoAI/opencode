@@ -14,10 +14,3 @@ export function normalize(value = "/") {
   }
   return path
 }
-
-/** Read the native web host's mount without deriving it from an SPA route. */
-export function current() {
-  return normalize(
-    typeof document === "undefined" ? "/" : (document.querySelector("base")?.getAttribute("href") ?? "/"),
-  )
-}

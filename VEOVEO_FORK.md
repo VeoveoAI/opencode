@@ -1,48 +1,48 @@
 # OpenCode maintained fork
 
-The base is official `v2.4.4`, commit
-`5b84793faccfc258d866080ae3d9bdc3586c6ae9`. The prior maintained fork was
-`7d839dc296` on `v2.3.2`. Updates replay the carried behavior on the released
-upstream source, reviewing each overlap against its current native implementation.
-The maintained branch is `main`; upstream `dev` is not the release input.
+The base is official `v2.7.0`, commit `0bca64a044e2313bc4120aabb9b7eef995dcee1c`. The
+prior maintained fork was `b82ed84826` on `v2.4.4`. Updates replay the carried behavior
+on the released upstream source, reviewing each overlap against its current native
+implementation. The replay branch is `replay-270`. The maintained branch is
+`main`. Its 2.7.0 integration also carries the paging fix from `1c702d58e1`.
 
-This source preparation does not establish a deployed Computer version. Build,
-package and authenticated application qualification are separate release evidence.
+Verify the installed Computer image separately from the source revision and the built
+package.
 
 ## Modern MCP Tasks
 
 `packages/core/src/mcp/{client,task-client}.ts` uses the published
 `@modelcontextprotocol/ext-tasks` client, with the connected client's negotiated
 capabilities and the actual listed tool declaration. It preserves ordinary calls,
-Mcp-Param headers and per-call elicitation. It subscribes to actual native Task
-updates and settles the Task once. Only interruption or the bounded execution
-wall cancels remote work; closing an HTTP subscription closes its transport
-without sending a cancellation notification. Output follows the native SDK's
-unchecked call-result behavior rather than adding a second output validator.
+Mcp-Param headers and per-call elicitation. It subscribes to actual native Task updates
+and settles the Task once. Only interruption or the bounded execution wall cancels
+remote work. Closing an HTTP subscription closes its transport without sending a
+cancellation notification. Output follows the native SDK's unchecked call-result
+behavior rather than adding a second output validator.
 
 The existing SDK 2.4 client patch retains upstream fixes and adds native Task
-listen/acknowledgment and close behavior. MCP 2.4 is already upstream's dependency;
-only the published ext-tasks 0.2.2 package is added. A dropped list-change
-subscription reopens with the upstream bounded/jittered reconnect schedule and
-refreshes the lists that may have changed during the gap.
+listen/acknowledgment and close behavior. MCP 2.4 is already upstream's dependency. Only
+the published ext-tasks 0.2.2 package is added. Upstream owns reconnect and relisting. A
+dropped list-change subscription reopens with the upstream bounded/jittered reconnect
+schedule and refreshes the lists that may have changed during the gap.
 
 ## MCP discovery after a change
 
-The serving MCP owns its inventory. A list change or a reopened subscription
-invalidates the corresponding catalog. A tool change also invalidates the
-declarations used for Task dispatch and parameter headers. A reply started
-before the change cannot repopulate either copy. Refreshes use the existing
-connection, list requests, bounded retries and catalog events.
+The serving MCP owns its inventory. A list change or a reopened subscription invalidates
+the corresponding catalog. A tool change also invalidates the declarations used for Task
+dispatch and parameter headers. A reply started before the change cannot repopulate
+either copy. Refreshes use the existing connection, list requests, bounded retries and
+catalog events.
 
-If a changed list cannot be read, withdraw that list and announce the
-change. Other connections remain usable. A later successful list can restore
-entries, including a tool with the same name and a different schema. The
-same rule applies when an idle attached client takes over. Ordinary transport
-resilience stays separate from an explicit inventory change.
+If a changed list cannot be read, withdraw that list and announce the change. Other
+connections remain usable. A later successful list can restore entries, including a tool
+with the same name and a different schema. The same rule applies when an idle attached
+client takes over. Ordinary transport resilience stays separate from an explicit
+inventory change.
 
-Exercise a changed list that fails, a subsequent recovery with new declarations
-and a delayed response overtaken by withdrawal. Check the model's inventory
-and call dispatch separately. No model generation is needed for these checks.
+Exercise a changed list that fails, a subsequent recovery with new declarations and a
+delayed response overtaken by withdrawal. Check the model's inventory and call dispatch
+separately. No model generation is needed for these checks.
 
 ### Coverage across pages
 
@@ -64,18 +64,18 @@ model's instructions alongside the tools it can invoke.
 
 ## Native verified skills and explicit source policy
 
-Upstream owns MCP Skills confirmation, source-qualified names, exact file
-size/digest verification, on-demand reads, safe paths and digest-scoped cache.
-The fork does not provide another registry, verifier, `skill_file` tool or
-executable loader. Native `skill` and virtual `read` tools retain their source
-in normal tool-result metadata. Native source framing remains in instructions.
+Upstream owns MCP Skills confirmation, source-qualified names, exact file size/digest
+verification, on-demand reads, safe paths and digest-scoped cache. The fork does not
+provide another registry, verifier, `skill_file` tool or executable loader. Native
+`skill` and virtual `read` tools retain their source in normal tool-result metadata.
+Native source framing remains in instructions.
 
-The Computer installation opts into upstream `experimental.mcp_skills`; the
-upstream release default is unchanged. The existing configuration shape remains:
+Native MCP skills are enabled by default. The Computer configuration keeps its earlier
+opt-in during the release transition. Server approval uses the original configured
+source. An attached client with the same name needs its own approval.
 
 ```json
 {
-  "experimental": { "mcp_skills": true },
   "mcp": {
     "servers": {
       "team": {
@@ -89,59 +89,71 @@ upstream release default is unchanged. The existing configuration shape remains:
 ```
 
 Approval is an explicit list of original SKILL.md URIs or trailing-slash URI prefixes
-for that configured server. The installed `skill://` prefix approves that server
-only; another server serving the same URI remains unapproved.
-Unapproved sources require a person's approval before content is read, including
-through the native virtual file tool. A saved approval is exact-version-bound.
-Configured denies and managed policy remain authoritative, and unattended work
-cannot approve an unknown source through an allow-all rule.
+for that configured server. The installed `skill://` prefix approves that server only.
+Another server serving the same URI remains unapproved. Tools need a person's approval
+to read content from unapproved sources, including virtual files. A saved approval is
+exact-version-bound. Configured denies and managed policy remain authoritative, and
+unattended work cannot approve an unknown source through an allow-all rule.
 
-While an unapproved skill remains in model-visible session history, each shell,
-Code Mode execute or subagent call asks for its own approval. An installation's
-preapproval suppresses this additional gate; ordinary tool permissions still
-apply. Completion metadata retains the source decision across restart and
-relisting, including already-delivered `skill_file` results from previous sessions.
-That history evidence does not register an old tool or bypass native file verification. Compacted-away content is inactive. User-invoked/attached skills use
-the native source registration and preserve the per-command gate.
+While an unapproved skill remains in model-visible session history, each shell, Code
+Mode execute or subagent call asks for its own approval. An installation's preapproval
+suppresses this additional gate. Ordinary tool permissions still apply. Completion
+metadata retains the source decision across restart and relisting, including
+already-delivered `skill_file` results from previous sessions. That history evidence
+does not register an old tool or bypass native file verification. Compacted-away content
+is inactive.
+
+A person's explicit selection of a skill in a prompt or slash command authorizes that
+load. Record the source at selection so later withdrawal, replacement or reconnection
+cannot silently remove the per-command gate. Check a newly attached copy and a return to
+the configured source with identical bytes. For tool calls, a changed source or version
+while approval is open requires a fresh request.
 
 ## Authenticated hosted mounts
 
-The native foreground server has an explicit loopback-only trusted-proxy mode.
-Its outer authenticated gateway owns admission. Password/service registration
-cannot be combined with that mode, and non-loopback listeners refuse it. Ordinary
-password/service mode remains unchanged; no OAuth provider is added for the
-installation's existing opaque provider reference.
+The native foreground server has an explicit loopback-only trusted-proxy mode. Its outer
+authenticated gateway owns admission. Password/service registration cannot be combined
+with that mode, and non-loopback listeners refuse it. Ordinary password/service mode
+remains unchanged. No OAuth provider is added for the installation's existing opaque
+provider reference.
 
-The host injects a validated external base and online-only cache policy into the
-original built HTML. App assets are relocatable, and upstream's base-aware router
-keeps domain routes mount-independent. Pairing redirects, cookie paths, assets,
-titlebar navigation, upload/API paths and per-mount UI storage retain the external
-mount. Native file-upload and request-budget implementations are reused where
-2.4.4 already supports them. Online-only hosted pages do not register a service
-worker that could bypass their gateway on later navigation.
+The host supplies the validated public base to Rune Web before any assets load. Pairing
+redirects and requests retain the external mount. The hosted app keeps its browser state
+separate per mount and does not register an offline service worker. Only an online
+request through the gateway can start the hosted app. The ordinary Web app keeps its
+native pairing and caching. Check two separate mounts and a refused navigation with an
+already warm browser.
 
 ## History and local provider surface
 
-The hosted client omits history rewind/undo/redo and Git-init controls. Lore owns
-repository history. Session forking, editor undo, message recall, queued input
-withdrawal and the native unanswered-prompt withdrawal remain available. Server
-history APIs are not removed or redefined. Upstream internal revert helpers may
-remain for the latter native operation; they do not expose an Undo command.
+Rune Web and the shipped TypeScript TUI omit session rewind, undo, redo and Git-init
+controls. Key names remain readable for existing settings, without a session command to
+invoke. The separate experimental `opencode-native` Rust terminal is outside the
+Computer package and retains its upstream commands. Lore owns repository history.
+Session forking, editor undo, message recall, queued input withdrawal and the native
+unanswered-prompt withdrawal remain available. Server history APIs are not removed or
+redefined. Upstream internal revert helpers may remain for the latter native operation.
+They do not expose an Undo command.
 
-The installation disables unprovided local providers and VCS plugins through the
-native plugin-removal configuration. This fork adds no alternate provider store
-or global removal policy. Existing console/hosted providers remain native.
+The installation disables unprovided local providers and VCS plugins through the native
+plugin-removal configuration. On a trusted proxy the model and provider endpoints wait
+for native plugin activation before answering. The default upstream snapshot can include
+providers before installation policy has loaded. Check that the initial catalog contains
+the configured model and excludes disabled providers, and that ordinary clients still
+see upstream's incremental startup snapshots.
 
 ## Qualification and update procedure
 
-Keep the official tag, source patch, full tree/modes, lock identity and generated
-client outputs in the release handoff. Use the repository-pinned Bun 1.4.4 and a
-frozen install. Regenerate the client through `packages/client` after public
-schema changes. Run native package checks and the targeted Task, source policy,
-permissions, reconnect, hosted routing and removed-control fixtures before the
-Computer's authenticated application checks. Keep failed inputs and their logs;
-do not infer successful media/model behavior from fixtures.
+Keep the official tag, source patch, full tree/modes, lock identity and generated client
+outputs in the release handoff. Use the repository-pinned Bun 1.4.4 and a frozen
+install. Regenerate the client through `packages/client` after public schema changes.
+Run native package checks and the targeted Task, source policy, permissions, reconnect,
+hosted routing and removed-control fixtures before the Computer's authenticated
+application checks. Keep failed inputs and their logs. Do not infer successful
+media/model behavior from fixtures.
 
-The 2.4.4 replay retires the old fork skill registry/cache/file tool and the
-old router trailing-slash workaround, since upstream owns those mechanisms.
-No tool schemas, recorded Task handles or source identities are fabricated.
+The 2.7.0 replay uses the upstream Rune Web bundle and its current Web authentication
+flow. Build the browser bundle from packages/desktop before packaging the CLI. Check a
+failed tools/list after a notification on the 2026-07-28 HTTP transport, with a second
+server still usable. Verify that dispatch sends nothing to the changed server, then
+restore its tool under a different schema and check both inventory and dispatch again.

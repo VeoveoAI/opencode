@@ -1,10 +1,10 @@
 export * as McpSkillPlugin from "./mcp-skill.js"
 
+import { isDeepStrictEqual } from "node:util"
 import { define } from "@opencode/plugin/effect/plugin"
 import { Hash } from "@opencode/util/hash"
 import { Effect, Stream } from "effect"
 import { Bus } from "../bus.js"
-import { Config } from "../config.js"
 import type { McpClient } from "../mcp/client.js"
 import { McpError } from "../mcp/errors.js"
 import { Mcp } from "../mcp/index.js"
@@ -20,7 +20,6 @@ import { SkillDiscovery } from "../skill/discovery.js"
 export const Plugin = define({
   id: "opencode.mcp.skill",
   effect: Effect.fn(function* () {
-    const config = yield* Config.Service
     const mcp = yield* Mcp.Service
     const bus = yield* Bus.Service
     const skills = yield* Skill.Service
@@ -78,26 +77,37 @@ export const Plugin = define({
       Stream.runForEach((event) =>
         mcp.skills().pipe(
           Effect.flatMap(accept),
-          Effect.tap((listed) =>
-            Effect.sync(() => {
-              state.confirmed = state.confirmed.filter((skill) => skill.server !== event.data.server)
-              state.listed = listed
-            }),
-          ),
-          Effect.andThen(skills.reload()),
+          Effect.flatMap((listed) => {
+            const server = event.data.server
+            const next = listed.filter((skill) => skill.server === server)
+            // A version covers a skill's URI and every file's digest, so equal versions mean the same list. A server
+            // listing none may still have confirmed skills, which a change must clear.
+            if (
+              next.length > 0 &&
+              isDeepStrictEqual(
+                next.map((skill) => [skill.version, skill.entry.approved]),
+                state.listed.flatMap((skill) =>
+                  skill.server === server ? [[skill.version, skill.entry.approved]] : [],
+                ),
+              )
+            )
+              return Effect.void
+            state.confirmed = state.confirmed.filter((skill) => skill.server !== server)
+            state.listed = [...state.listed.filter((skill) => skill.server !== server), ...next]
+            return skills.reload()
+          }),
         ),
       ),
       Effect.forkScoped({ startImmediately: true }),
     )
 
-    const policy = Config.latest(yield* config.entries(), "mcp")
     yield* skills.transform((editor) => {
       editor.resolve(resolve)
       state.registered.clear()
       // Confirmed skills are named by their whole path, so they never take or change a listed skill's ID.
       const confirmed = state.confirmed.map((skill) => ({
         skill,
-        id: Skill.ID.make(`${skill.server}:${path(skill.entry.uri).join(".")}`),
+        id: Skill.ID.make(`${label(skill.server)}:${path(skill.entry.uri).join(".")}`),
       }))
       for (const { skill, id } of [...ids(state.listed), ...confirmed]) {
         if (!SkillDiscovery.isSafeSegment(id) || editor.get(id)) continue
@@ -122,8 +132,13 @@ export const Plugin = define({
               read(skill, id, digest, file).pipe(Effect.map((result) => result.bytes)),
             ]),
           ),
-          { type: "mcp", server: skill.server, version: skill.version, uri: skill.entry.uri,
-            approved: policy?.servers?.[skill.server]?.skills?.approved?.some((item) => item.endsWith("/") ? skill.entry.uri.startsWith(item) : skill.entry.uri === item) ?? false },
+          {
+            type: "mcp",
+            server: skill.server,
+            version: skill.version,
+            uri: skill.entry.uri,
+            approved: !skill.entry.attached && skill.entry.approved === true,
+          },
         )
       }
     })
@@ -180,7 +195,12 @@ export function parseEntry(skill: Mcp.Skill): Parsed {
       manifest,
       files: listed,
       version: `sha256:${Hash.sha256(
-        [skill.server, entry.uri, ...entry.resources.map((resource) => `${resource.uri} ${resource.digest}`).toSorted()]
+        [
+          skill.server,
+          ...(entry.attached ? ["attached"] : []),
+          entry.uri,
+          ...entry.resources.map((resource) => `${resource.uri} ${resource.digest}`).toSorted(),
+        ]
           .map((part) => `${part.length}:${part}`)
           .join(""),
       )}`,
@@ -193,7 +213,7 @@ export function parseEntry(skill: Mcp.Skill): Parsed {
  * reads are what carry the body without frontmatter.
  */
 const cacheKey = (skill: Served, digest: string, file?: Skill.FilePath) =>
-  `${skill.server} ${skill.entry.uri} ${file ?? Skill.manifest} ${digest}`
+  `${skill.version} ${file ?? Skill.manifest} ${digest}`
 
 /** The entries that parse, logging the rest once with why. */
 const accept = (skills: ReadonlyArray<Mcp.Skill>) =>
@@ -214,7 +234,7 @@ const accept = (skills: ReadonlyArray<Mcp.Skill>) =>
  * one skill under two URI schemes, also get a hash of the URI.
  */
 function ids(listed: ReadonlyArray<Served>) {
-  return Array.from(Map.groupBy(listed, (skill) => `${skill.server}:${skill.name}`)).flatMap(([id, group]) => {
+  return Array.from(Map.groupBy(listed, (skill) => `${label(skill.server)}:${skill.name}`)).flatMap(([id, group]) => {
     if (group.length === 1) return group.map((skill) => ({ skill, id: Skill.ID.make(id) }))
     const segments = group.map((skill) => path(skill.entry.uri))
     const longest = Math.max(...segments.map((parts) => parts.length))
@@ -223,9 +243,12 @@ function ids(listed: ReadonlyArray<Served>) {
         segments.map((parts) => parts.slice(-(index + 2)).join(".")),
       ).find((candidate) => new Set(candidate).size === candidate.length) ??
       group.map((skill, index) => `${segments[index]?.join(".")}.${Hash.sha256(skill.entry.uri).slice(0, 8)}`)
-    return group.map((skill, index) => ({ skill, id: Skill.ID.make(`${skill.server}:${labels[index]}`) }))
+    return group.map((skill, index) => ({ skill, id: Skill.ID.make(`${label(skill.server)}:${labels[index]}`) }))
   })
 }
+
+/** A server name as an ID's first part, which can't hold a path separator: `uber/gateway` becomes `uber%2Fgateway`. */
+const label = (server: string) => server.replace(/[/\\]/g, encodeURIComponent)
 
 const path = (uri: string) =>
   uri

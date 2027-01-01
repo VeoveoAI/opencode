@@ -187,7 +187,15 @@ function connected<T>(
     Effect.gen(function* () {
       const connection = yield* McpClient.connect({
         server: "fixture",
-        target: Result.getOrThrow(McpTarget.remote("fixture", { type: "remote", url: server.url, protocol: "2026-07-28", oauth: false, codemode: false })),
+        target: Result.getOrThrow(
+          McpTarget.remote("fixture", {
+            type: "remote",
+            url: server.url,
+            protocol: "2026-07-28",
+            oauth: false,
+            codemode: false,
+          }),
+        ),
         directory: "/",
       })
       return yield* use(connection)
@@ -450,14 +458,16 @@ test("only official Task execution has a hard wall, with bounded remote cancella
       Effect.gen(function* () {
         const connection = yield* McpClient.connect({
           server: "fixture",
-          target: Result.getOrThrow(McpTarget.remote("fixture", {
-            type: "remote",
-            url: server.url,
-            protocol: "2026-07-28",
-            oauth: false,
-            codemode: false,
-            timeout: { execution: 25 },
-          })),
+          target: Result.getOrThrow(
+            McpTarget.remote("fixture", {
+              type: "remote",
+              url: server.url,
+              protocol: "2026-07-28",
+              oauth: false,
+              codemode: false,
+              timeout: { execution: 25 },
+            }),
+          ),
           directory: "/",
         })
         return yield* connection.callTool({ name: "generate" })
