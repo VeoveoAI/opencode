@@ -8,6 +8,7 @@ import { ExitCode, makeHandle, ProcessId } from "effect/process/ChildProcessSpaw
 // A real MCP stdio conversation behind an in-process spawner. The test can crash the server, hold the next spawn,
 // or make it fail without waiting on real processes or timers.
 export function fakeStdio() {
+  let active: Server | undefined
   const state = {
     spawns: 0,
     gate: undefined as Deferred.Deferred<void> | undefined,
@@ -52,7 +53,7 @@ export function fakeStdio() {
       }
       const protocol = new Server(
         { name: "fake", version: "1.0.0" },
-        { capabilities: { tools: {} }, instructions: "Call echo to check the server." },
+        { capabilities: { tools: { listChanged: true } }, instructions: "Call echo to check the server." },
       )
       protocol.setRequestHandler("tools/list", () =>
         // Key order and the extra top-level `title` as Python (pydantic) servers send them.
@@ -66,6 +67,7 @@ export function fakeStdio() {
       const [client, server] = InMemoryTransport.createLinkedPair()
       client.onmessage = (message) => Queue.offerUnsafe(stdout, encoder.encode(serializeMessage(message)))
       yield* Effect.promise(() => protocol.connect(server))
+      active = protocol
       yield* Effect.promise(() => client.start())
       state.exit = (code, output) => {
         exit(code, output)
@@ -86,6 +88,10 @@ export function fakeStdio() {
     })
   return {
     state,
+    server: () => {
+      if (!active) throw new Error("No MCP server spawned")
+      return active
+    },
     environment: Layer.succeed(Environment.Service, Environment.local(ChildProcessSpawner.make(spawn))),
   }
 }

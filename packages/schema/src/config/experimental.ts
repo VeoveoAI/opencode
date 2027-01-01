@@ -8,6 +8,9 @@ import { ConfigModel } from "./model.js"
 import { ConfigPolicy } from "./policy.js"
 
 export class Info extends Schema.Class<Info>("ConfigExperimental.Info")({
+  mcp_skills: Schema.Boolean.pipe(optional).annotate({
+    description: "Deprecated: native MCP skills are enabled by default.",
+  }),
   portable_shell_scanner: Schema.Boolean.pipe(optional).annotate({
     description: "Deprecated: the built-in shell permission scanner is now always enabled.",
   }),
@@ -15,7 +18,8 @@ export class Info extends Schema.Class<Info>("ConfigExperimental.Info")({
     description: "Deprecated: ignored because Code Mode always runs on the VM.",
   }),
   session_tools: Schema.Boolean.pipe(optional).annotate({
-    description: "Deprecated: opencode.session.create and opencode.session.prompt are now always available in local sessions.",
+    description:
+      "Deprecated: opencode.session.create and opencode.session.prompt are now always available in local sessions.",
   }),
   all_flags: Schema.Boolean.pipe(optional).annotate({
     description:

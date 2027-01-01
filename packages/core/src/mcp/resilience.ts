@@ -60,6 +60,7 @@ export const savedKey = (input: {
 }): string =>
   SAVED_PREFIX +
   Hash.sha256(
+    // Local approval changes neither the server identity nor the inventory.
     canonicalJson(
       input.config.type === "remote"
         ? ({
@@ -76,7 +77,10 @@ export const savedKey = (input: {
             disabled: null,
             pool: null,
             // Servers that use an identity save no listing, so the key leaves it out and stays as it was.
-          } satisfies Record<Exclude<keyof Mcp.RemoteConfig, "identity"> | "workspaceID" | "credential", Schema.Json>)
+          } satisfies Record<
+            Exclude<keyof Mcp.RemoteConfig, "identity" | "skills"> | "workspaceID" | "credential",
+            Schema.Json
+          >)
         : ({
             workspaceID: input.workspaceID ?? null,
             type: input.config.type,
@@ -88,7 +92,7 @@ export const savedKey = (input: {
             disabled: null,
             pool: null,
             codemode: null,
-          } satisfies Record<keyof Mcp.LocalConfig | "workspaceID", Schema.Json>),
+          } satisfies Record<Exclude<keyof Mcp.LocalConfig, "skills"> | "workspaceID", Schema.Json>),
     ),
   )
 

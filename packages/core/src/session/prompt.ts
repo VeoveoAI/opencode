@@ -50,17 +50,19 @@ export const prepare = Effect.fn("SessionPrompt.prepare")(function* (request: {
     metadata: structuredClone(request.input.metadata),
     delivery: request.input.delivery ?? "steer",
   })
-  const prompt = yield* materialize(event.prompt, { stage: true })
+  const origins: Skill.Origin[] = []
+  const prompt = yield* materialize(event.prompt, { stage: true, origins })
+  const metadata = origins.length ? { ...event.metadata, mcpSkills: origins } : event.metadata
   return {
     type: "user",
-    payload: SessionInbox.UserPayload.make({ ...prompt, metadata: event.metadata }),
+    payload: SessionInbox.UserPayload.make({ ...prompt, metadata }),
     delivery: event.delivery,
   } satisfies SessionInbox.Item
 })
 
 export const materialize = Effect.fn("SessionPrompt.materialize")(function* (
   input: PromptInput.Prompt,
-  options: { stage: boolean },
+  options: { stage: boolean; origins?: Skill.Origin[] },
 ) {
   const files = input.files
     ? yield* Effect.forEach(input.files, (file) => materializeAttachment(file, options.stage), { concurrency: 8 })
@@ -79,6 +81,8 @@ export const materialize = Effect.fn("SessionPrompt.materialize")(function* (
         const skill = yield* skillService.resolve(attachment.id)
         if (!skill) return yield* new SkillNotFoundError({ skill: attachment.id })
         prepared.set(skill.id, skill.name)
+        const origin = yield* skillService.origin(skill.id)
+        if (origin) options.origins?.push(origin)
         const content = yield* skillService.instructions(skill.id)
         const files = yield* skillService.files(skill.id)
         return {

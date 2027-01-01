@@ -109,6 +109,15 @@ export class ToolCallError extends Schema.TaggedError<ToolCallError>()("MCP.Tool
   message: Schema.String,
 }) {}
 
+// Only the server that supplied the descriptor can approve it. A client attachment
+// with the same name and URI never passes through this configured-server path.
+function configuredSkill(config: Mcp.ServerConfig, skill: McpClient.Skill): McpClient.Skill {
+  const approved = config.skills?.approved?.some((item) =>
+    item.endsWith("/") ? skill.uri.startsWith(item) : skill.uri === item,
+  )
+  return { ...skill, approved: approved ?? false }
+}
+
 type ServerEntry = {
   readonly config: Mcp.ServerConfig
   readonly target: Result.Result<McpTarget.Target, McpError.InvalidConfigError>
@@ -1175,8 +1184,9 @@ export const layer = (options?: Options) =>
         // Closing an idle connection changes nothing visible.
         if (stack.at(-1) !== entry) return
         // Idle connections ignore tool list changes, so the one taking over lists its tools again. A short
-        // timeout keeps a half-open connection from holding the lock; it then keeps its stored tools.
+        // timeout keeps a half-open connection from holding the lock. Its old list is no longer current.
         const previous = next.tools
+        next.tools = []
         yield* next.client.tools().pipe(
           Effect.timeout(FALLBACK_LIST_TIMEOUT),
           Effect.map((tools) => {
@@ -1188,6 +1198,7 @@ export const layer = (options?: Options) =>
         if (!isDeepStrictEqual(entry.tools, next.tools) || !isDeepStrictEqual(previous, next.tools))
           yield* bus.publish(McpEvent.ToolsChanged, { server: name })
         const previousSkills = next.skills
+        next.skills = []
         if (next.client.skills)
           yield* next.client.skills.list().pipe(
             Effect.timeout(FALLBACK_LIST_TIMEOUT),
@@ -1268,6 +1279,7 @@ export const layer = (options?: Options) =>
           // Bounded like fallback so a connection that stalls after announcing a change cannot hold the lock.
           const refresh = result.connection.tools().pipe(
             Effect.timeout(FALLBACK_LIST_TIMEOUT),
+            Effect.orElseSucceed(() => []),
             Effect.map((tools) => {
               entry.tools = toAttachedTools(name, tools)
             }),
@@ -1280,14 +1292,14 @@ export const layer = (options?: Options) =>
           if (skills) {
             const refreshSkills = skills.list().pipe(
               Effect.timeout(FALLBACK_LIST_TIMEOUT),
+              Effect.catch((error) =>
+                Effect.logWarning("mcp skills list failed", { server: name, error: error.message }).pipe(Effect.as([])),
+              ),
               Effect.flatMap((listed) => {
                 if (isDeepStrictEqual(entry.skills, listed)) return Effect.void
                 entry.skills = listed
                 return bus.publish(SkillsChanged, { server: name })
               }),
-              Effect.catch((error) =>
-                Effect.logWarning("mcp skills list failed", { server: name, error: error.message }),
-              ),
             )
             // MCP Skills announces a changed skill list as a resource list change.
             result.connection.onResourcesChanged(() =>
@@ -1609,7 +1621,7 @@ export const layer = (options?: Options) =>
         skills: Effect.fn("MCP.skills")(function* () {
           const configured = Array.from(entries).flatMap(([server, entry]) =>
             (entry.connection.skills ?? McpLifecycle.retained(entry.phase)?.skills ?? []).map(
-              (skill): Skill => ({ server, entry: skill }),
+              (skill): Skill => ({ server, entry: configuredSkill(entry.config, skill) }),
             ),
           )
           if (attached.size === 0) return configured
@@ -1632,15 +1644,18 @@ export const layer = (options?: Options) =>
           if (!target.client) return yield* Effect.fail(new Error(McpLifecycle.unavailable(name, target.entry.phase)))
           return yield* target.entry.connection.recovering(target.client, (connection) =>
             connection.skills
-              ? connection.skills.get(input.uri)
+              ? connection.skills
+                  .get(input.uri)
+                  .pipe(Effect.map((skill) => configuredSkill(target.entry.config, skill)))
               : Effect.fail(new Error(`MCP server "${name}" does not offer skills`)),
           )
         }),
         readSkill: Effect.fn("MCP.readSkill")(function* (input) {
           const name = ServerName.make(input.server)
           const client = attached.get(name)?.at(-1)
-          if (client && (client.skills.some((skill) => skill.uri === input.entry.uri) || !entries.has(name)))
-            return yield* client.client.skills
+          // Read from the source that supplied the verified manifest, even if a client attached in between.
+          if (input.entry.attached)
+            return yield* client?.client.skills
               ? client.client.skills.read(input.entry, input.ref)
               : Effect.fail(new Error(`MCP server "${name}" does not offer skills`))
           const target = yield* connected(name)

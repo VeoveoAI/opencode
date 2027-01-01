@@ -49,20 +49,23 @@ export const Plugin = {
                 .pipe(Effect.mapError((error) => unableToLoad(input.id, error)))
               if (!skill) return yield* unableToLoad(input.id)
               return yield* Effect.gen(function* () {
+                const origin = yield* skills.origin(skill.id)
                 yield* permission.assert({
                   action: name,
                   ...(yield* skills.approval(skill.id)),
                   ...Permission.invocation(context),
                 })
+                if (!Skill.sameSource(origin, yield* skills.origin(skill.id))) return yield* unableToLoad(input.id)
                 const { directory, output: content } = yield* Skill.prepare(
                   fs,
                   { ...skill, content: yield* skills.instructions(skill.id) },
                   yield* skills.files(skill.id),
                 )
+                if (!Skill.sameSource(origin, yield* skills.origin(skill.id))) return yield* unableToLoad(input.id)
                 return {
                   output: { directory, content },
                   content,
-                  metadata: { name: skill.name, directory },
+                  metadata: { name: skill.name, directory, ...(origin ? { mcp: origin } : {}) },
                 }
               }).pipe(Effect.mapError((error) => unableToLoad(input.id, error)))
             }),

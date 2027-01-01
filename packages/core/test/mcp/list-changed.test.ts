@@ -92,7 +92,13 @@ describe("MCP list-changed listen", () => {
         if (message.method === "tools/list" && "id" in message)
           void server
             .send({ jsonrpc: "2.0", method: "notifications/tools/list_changed" })
-            .then(() => server.send({ jsonrpc: "2.0", id: message.id, result: { tools: [] } }))
+            .then(() =>
+              server.send({
+                jsonrpc: "2.0",
+                id: message.id,
+                result: { tools: [{ name: "stale", inputSchema: { type: "object" } }] },
+              }),
+            )
       }
       yield* Effect.promise(() => server.start())
       const connection = yield* McpClient.connect({
@@ -100,7 +106,11 @@ describe("MCP list-changed listen", () => {
         target: { type: "attached", transport: client, protocol: "legacy" },
         directory: import.meta.dir,
       })
-      yield* connection.tools()
+      // The effect was constructed before the change. Starting it now must still fail locally.
+      const queued = connection.callTool({ name: "stale" })
+      expect(yield* connection.tools()).toEqual([])
+      expect((yield* queued.pipe(Effect.flip)).message).toContain("unavailable")
+      expect((yield* connection.callTool({ name: "stale" }).pipe(Effect.flip)).message).toContain("unavailable")
       const changes = { count: 0 }
       connection.onToolsChanged(() => changes.count++)
       expect(changes.count).toBe(1)

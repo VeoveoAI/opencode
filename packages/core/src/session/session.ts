@@ -277,7 +277,10 @@ export const make = Effect.fn("Session.make")(function* () {
         name: skill.name,
         text: skill.content,
       },
-      { id: input.messageID ? Event.ID.make(input.messageID.replace(/^msg_/, "evt_")) : undefined },
+      {
+        id: input.messageID ? Event.ID.make(input.messageID.replace(/^msg_/, "evt_")) : undefined,
+        metadata: skill.origin ? { mcpSkills: [skill.origin] } : undefined,
+      },
     )
     if (input.resume !== false)
       yield* execution

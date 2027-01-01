@@ -7871,6 +7871,12 @@ McpProtocol {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ExperimentalMcpAddInputConfigLocalSkills {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approved: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct ExperimentalMcpAddInputConfigLocal {
     pub r#type: tag::Local,
     pub command: Vec<String>,
@@ -7886,6 +7892,8 @@ pub struct ExperimentalMcpAddInputConfigLocal {
     pub timeout: Option<ExperimentalMcpAddInputConfigLocalTimeout>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub protocol: Option<McpProtocol>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skills: Option<ExperimentalMcpAddInputConfigLocalSkills>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pool: Option<bool>,
 }
@@ -7951,6 +7959,8 @@ pub struct ExperimentalMcpAddInputConfigRemote {
     pub timeout: Option<ExperimentalMcpAddInputConfigLocalTimeout>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub protocol: Option<McpProtocol>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skills: Option<ExperimentalMcpAddInputConfigLocalSkills>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pool: Option<bool>,
 }
@@ -8022,6 +8032,15 @@ impl ExperimentalMcpAddInputConfig {
         match self {
             Self::Local(value) => value.protocol.as_ref(),
             Self::Remote(value) => value.protocol.as_ref(),
+            Self::Unknown(_) => None,
+        }
+    }
+
+    /// The `skills` field, of the members that have it.
+    pub fn skills(&self) -> Option<&ExperimentalMcpAddInputConfigLocalSkills> {
+        match self {
+            Self::Local(value) => value.skills.as_ref(),
+            Self::Remote(value) => value.skills.as_ref(),
             Self::Unknown(_) => None,
         }
     }
@@ -14903,6 +14922,8 @@ impl ConfigEntryDocumentInfoExperimentalMachineRelays {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct ConfigEntryDocumentInfoExperimental {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mcp_skills: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub portable_shell_scanner: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

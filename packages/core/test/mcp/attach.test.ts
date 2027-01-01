@@ -93,6 +93,25 @@ describe("MCP attached clients", () => {
     }),
   )
 
+  it.live("never transfers configured approval to an attached copy of the same skill", () =>
+    Effect.gen(function* () {
+      const hub = yield* serve({ era: "modern", skills: true })
+      const place = yield* (yield* world).open({
+        servers: {
+          client: remote(hub.url, { skills: { approved: ["skill://"] } }),
+        },
+      })
+      const id = Skill.ID.make("client:deploy")
+      yield* until("the configured skill", place.skills.list(), (list) => list.some((skill) => skill.id === id))
+      const approval = place.skills.approval(id).pipe(Effect.map((result) => result.approval))
+      expect(yield* approval).toBeUndefined()
+      const copy = yield* attach(place, [], undefined, { skills: true })
+      yield* until("independent approval", approval, (key) => !!key?.startsWith("client:deploy@sha256:"))
+      yield* copy.disconnect
+      yield* until("configured approval restored", approval, (key) => key === undefined)
+    }),
+  )
+
   it.live("expose their skills while attached, stack them, and stay quiet when they offer none", () =>
     Effect.gen(function* () {
       const place = yield* (yield* world).open({})

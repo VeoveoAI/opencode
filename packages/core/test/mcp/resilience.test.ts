@@ -21,6 +21,59 @@ const open = (fake: ReturnType<typeof fakeStdio>) =>
 const echo = (place: Place) => place.mcp.callTool({ server: "fixture", name: "echo" })
 
 describe("MCP reconnect", () => {
+  it.live("withdraws changed HTTP tools from discovery and dispatch while other servers remain available", () =>
+    Effect.gen(function* () {
+      const hub = yield* serve({ era: "modern" })
+      const control = yield* serve({ era: "modern" })
+      const modern = (url: string) => remote(url, { protocol: "2026-07-28" })
+      const place = yield* (yield* world).open({ servers: { hub: modern(hub.url), control: modern(control.url) } })
+      for (const name of ["hub", "control"]) expect(yield* place.settled(name)).toEqual({ status: "connected" })
+      const call = (server: string) => place.mcp.callTool({ server, name: "echo", args: { text: "ok" } })
+      const tools = place.mcp.tools().pipe(Effect.map((list) => list.filter((tool) => tool.server === "hub")))
+      expect((yield* call("hub")).content).toEqual([{ type: "text", text: "ok" }])
+      const before = hub.seen.calls.length
+      const state = { available: false }
+      hub.intercept((_, body) => {
+        if (body?.method !== "tools/list" || state.available) return
+        return Response.json({ jsonrpc: "2.0", id: body.id, error: { code: -32603, message: "unavailable" } })
+      })
+      hub.toolsChanged()
+      yield* until("withdrawal", tools, (list) => list.length === 0)
+      expect((yield* call("hub").pipe(Effect.result))._tag).toBe("Failure")
+      expect(hub.seen.calls).toHaveLength(before)
+      expect((yield* call("control")).content).toEqual([{ type: "text", text: "ok" }])
+      state.available = true
+      hub.state.added.push("restored")
+      hub.toolsChanged()
+      yield* until("fresh inventory", tools, (list) => list.some((tool) => tool.name === "restored"))
+      expect((yield* call("hub")).content).toEqual([{ type: "text", text: "ok" }])
+      expect(hub.seen.discovers).toBe(1)
+    }),
+  )
+
+  it.effect("withdraws a failed tool refresh and recovers the new schema on the same connection", () =>
+    Effect.gen(function* () {
+      const fake = fakeStdio()
+      const place = yield* open(fake)
+      yield* place.settled("fixture")
+      const server = fake.server()
+      const tools = place.mcp.tools()
+      expect((yield* tools).map((tool) => tool.name)).toEqual(["echo"])
+      server.setRequestHandler("tools/list", () => Promise.reject(new Error("unavailable")))
+      yield* Effect.promise(() => server.sendToolListChanged())
+      yield* until("withdrawal", tools, (list) => list.length === 0)
+      // The fixture still answers echo, so falling through to an unlisted call would succeed.
+      expect((yield* echo(place).pipe(Effect.flip)).message).toContain("Tool unavailable")
+      const inputSchema = { type: "object" as const, properties: { updated: { type: "number" } } }
+      server.setRequestHandler("tools/list", () => Promise.resolve({ tools: [{ name: "echo", inputSchema }] }))
+      yield* Effect.promise(() => server.sendToolListChanged())
+      const recovered = yield* until("the replacement", tools, (list) => list.length === 1)
+      expect(recovered[0].inputSchema).toMatchObject(inputSchema)
+      expect((yield* echo(place)).content).toEqual([{ type: "text", text: "ok" }])
+      expect(fake.state.spawns).toBe(1)
+    }),
+  )
+
   it.effect("caps reconnect backoff at ten seconds without limiting attempts", () =>
     Effect.sync(() => {
       const retry = Array.from({ length: 8 }, (_, index) => index).reduce<McpResilience.Retry | undefined>(

@@ -85,8 +85,10 @@ export const Plugin = define({
             if (
               next.length > 0 &&
               isDeepStrictEqual(
-                next.map((skill) => skill.version),
-                state.listed.flatMap((skill) => (skill.server === server ? [skill.version] : [])),
+                next.map((skill) => [skill.version, skill.entry.approved]),
+                state.listed.flatMap((skill) =>
+                  skill.server === server ? [[skill.version, skill.entry.approved]] : [],
+                ),
               )
             )
               return Effect.void
@@ -130,7 +132,13 @@ export const Plugin = define({
               read(skill, id, digest, file).pipe(Effect.map((result) => result.bytes)),
             ]),
           ),
-          { type: "mcp", server: skill.server, version: skill.version },
+          {
+            type: "mcp",
+            server: skill.server,
+            version: skill.version,
+            uri: skill.entry.uri,
+            approved: !skill.entry.attached && skill.entry.approved === true,
+          },
         )
       }
     })
@@ -187,7 +195,12 @@ export function parseEntry(skill: Mcp.Skill): Parsed {
       manifest,
       files: listed,
       version: `sha256:${Hash.sha256(
-        [skill.server, entry.uri, ...entry.resources.map((resource) => `${resource.uri} ${resource.digest}`).toSorted()]
+        [
+          skill.server,
+          ...(entry.attached ? ["attached"] : []),
+          entry.uri,
+          ...entry.resources.map((resource) => `${resource.uri} ${resource.digest}`).toSorted(),
+        ]
           .map((part) => `${part.length}:${part}`)
           .join(""),
       )}`,
@@ -200,7 +213,7 @@ export function parseEntry(skill: Mcp.Skill): Parsed {
  * reads are what carry the body without frontmatter.
  */
 const cacheKey = (skill: Served, digest: string, file?: Skill.FilePath) =>
-  `${skill.server} ${skill.entry.uri} ${file ?? Skill.manifest} ${digest}`
+  `${skill.version} ${file ?? Skill.manifest} ${digest}`
 
 /** The entries that parse, logging the rest once with why. */
 const accept = (skills: ReadonlyArray<Mcp.Skill>) =>

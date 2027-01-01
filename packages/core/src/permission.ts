@@ -47,6 +47,8 @@ export type Reply = typeof Reply.Type
 export interface AssertInput extends Omit<Request, "id" | "message"> {
   readonly id?: ID
   readonly agent?: Agent.ID
+  /** Configured rules may deny this request; only an exact saved approval or a person's reply allows it. */
+  readonly approval?: string
 }
 
 export type Aliases = Readonly<Record<string, readonly string[]>>
@@ -364,6 +366,27 @@ const layer = Layer.effect(
         effect,
       })
       const unattended = yield* Unattended
+      const explicitlyApproved =
+        input.approval === undefined ||
+        (!saveDenied &&
+          (yield* saved.list({ projectID: location.project.id })).some(
+            (item) => item.action === input.action && item.resource === input.approval,
+          ))
+      if (event.effect !== "deny" && !explicitlyApproved) {
+        if (unattended !== undefined)
+          return {
+            effect: "deny" as const,
+            message: `Permission ${input.action} needs approval, and nobody is present to give it`,
+            policy: effective,
+          }
+        return {
+          effect: "ask" as const,
+          message: event.message,
+          policy: effective,
+          required: true,
+          save: saveDenied ? undefined : input.save,
+        }
+      }
       if (event.effect !== "deny" && policy?.effect === "ask") {
         if (unattended === undefined)
           return { effect: "ask" as const, message: event.message, policy: effective, required: true, aliases }

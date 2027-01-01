@@ -206,11 +206,14 @@ export function make(input: Input): Connection & {
         Effect.suspend(() => (current()?.client === client ? effect : Effect.void)).pipe(input.lock, Effect.ignore),
       )
 
+  // A list change invalidates the old declarations even if the bounded relist fails.
+  // The client logs the failure. Keep the connection subscribed for recovery.
   const refreshTools = (client: McpClient.Connection) =>
     client.tools().pipe(Effect.map((tools) => update(client, { tools })))
 
   const refreshPrompts = (client: McpClient.Connection) =>
     client.prompts().pipe(
+      Effect.orElseSucceed(() => []),
       Effect.map((prompts) => update(client, { prompts })),
       Effect.andThen(input.events.changed("prompts")),
     )
@@ -218,12 +221,9 @@ export function make(input: Input): Connection & {
   const refreshSkills = (client: McpClient.Connection) =>
     client.skills
       ? client.skills.list().pipe(
+          Effect.orElseSucceed(() => []),
           Effect.map((skills) => update(client, { skills })),
           Effect.andThen(input.events.changed("skills")),
-          // A failed refresh keeps the last list, or none yet.
-          Effect.catch((error) =>
-            Effect.logWarning("mcp skills list failed", { server: input.spec.name, error: error.message }),
-          ),
         )
       : Effect.void
 
@@ -276,7 +276,14 @@ export function make(input: Input): Connection & {
     // Background refreshes (list-changed) can observe the expiry too; they do not retry, so
     // reconnect here for them. Foreground calls reconnect through `recovering`.
     client.onSessionExpired(() => input.fork(recover(client)))
-    client.onToolsChanged(() => live(refreshTools(client).pipe(Effect.andThen(input.events.changed("tools")))))
+    client.onToolsChanged(() =>
+      live(
+        refreshTools(client).pipe(
+          Effect.catch(() => Effect.sync(() => update(client, { tools: [] }))),
+          Effect.andThen(input.events.changed("tools")),
+        ),
+      ),
+    )
     client.onPromptsChanged(() => live(refreshPrompts(client)))
     // MCP Skills announces a changed skill list as a resource list change.
     client.onResourcesChanged(() => live(input.events.changed("resources").pipe(Effect.andThen(refreshSkills(client)))))

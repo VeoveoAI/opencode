@@ -98,6 +98,7 @@ export const serve = (spec: Spec & { readonly era: Era }) =>
       }
       return {
         url: http.url.href,
+        toolsChanged: () => (modern ? modern.notify.toolsChanged() : changed()),
         state,
         seen,
         /** Whether a request is still waiting for its response, so a test should not move its clock yet. */

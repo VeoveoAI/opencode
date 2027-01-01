@@ -74,6 +74,7 @@ export const Plugin = {
                 const skill = yield* skills.get(id)
                 if (!skill || Skill.locate(skill)._tag !== "virtual")
                   return yield* new ToolFailure({ message: `File not found: ${input.path}` })
+                const origin = yield* skills.origin(id)
                 const files = [Skill.manifest, ...((yield* skills.files(id)) ?? [])]
                 yield* permission.assert({
                   action: "skill",
@@ -89,6 +90,8 @@ export const Plugin = {
                   },
                   { aliases: {} },
                 )
+                if (!Skill.sameSource(origin, yield* skills.origin(id)))
+                  return yield* new ToolFailure({ message: "Skill changed during approval. Read the file again." })
                 const virtualFs = Environment.makeFiles(Environment.makeMemoryDriver())
                 // Only the requested file is loaded. The rest stay empty, which is enough for directory listings.
                 yield* Effect.forEach(
@@ -122,7 +125,9 @@ export const Plugin = {
                     () => Effect.fail(new ToolFailure({ message: `File not found: ${input.path}` })),
                   ),
                 )
-                return { output, path: input.path }
+                if (!Skill.sameSource(origin, yield* skills.origin(id)))
+                  return yield* new ToolFailure({ message: "Skill changed during the read. Read the file again." })
+                return { output, path: input.path, mcp: origin }
               }
 
               const read = (target: FileAccess.Target) =>
@@ -184,6 +189,7 @@ export const Plugin = {
                   output: toOutput(result.output),
                   content: toModelContent(result.path, input.offset, result.output),
                   metadata: {
+                    ...("mcp" in result && result.mcp ? { mcp: result.mcp } : {}),
                     truncated:
                       result.output.type !== "media" && (result.output.next !== undefined || !!page?.oversized),
                   },

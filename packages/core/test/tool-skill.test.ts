@@ -110,6 +110,7 @@ describe("SkillTool", () => {
             resolve: (id) => Effect.succeed(current.find((skill) => skill.id === id)),
             instructions: (id) => Effect.succeed(current.find((skill) => skill.id === id)?.content ?? ""),
             files: () => Effect.undefined,
+            origin: () => Effect.undefined,
             approval: (id) => Effect.succeed({ resources: [id], save: [id] }),
             list: () => Effect.succeed(current),
           })

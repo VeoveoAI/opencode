@@ -3029,6 +3029,7 @@ export type ConfigEntry =
                   codemode?: boolean
                   timeout?: { startup?: number; catalog?: number; execution?: number }
                   protocol?: McpProtocol
+                  skills?: { approved?: Array<string> }
                   pool?: boolean
                 }
               | {
@@ -3050,6 +3051,7 @@ export type ConfigEntry =
                   codemode?: boolean
                   timeout?: { startup?: number; catalog?: number; execution?: number }
                   protocol?: McpProtocol
+                  skills?: { approved?: Array<string> }
                   pool?: boolean
                 }
           }
@@ -3149,6 +3151,7 @@ export type ConfigEntry =
             | { type: "command"; name: string; command: Array<string> }
         }
         experimental?: {
+          mcp_skills?: boolean
           portable_shell_scanner?: boolean
           codemode_vm?: boolean
           session_tools?: boolean
@@ -4972,6 +4975,7 @@ export type ExperimentalMcpAddInput = {
         readonly codemode?: boolean
         readonly timeout?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
         readonly protocol?: "legacy" | "auto" | "2026-07-28"
+        readonly skills?: { readonly approved?: ReadonlyArray<string> }
         readonly pool?: boolean
       }
     | {
@@ -4993,6 +4997,7 @@ export type ExperimentalMcpAddInput = {
         readonly codemode?: boolean
         readonly timeout?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
         readonly protocol?: "legacy" | "auto" | "2026-07-28"
+        readonly skills?: { readonly approved?: ReadonlyArray<string> }
         readonly pool?: boolean
       }
 }
