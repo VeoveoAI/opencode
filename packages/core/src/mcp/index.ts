@@ -1089,8 +1089,12 @@ export const layer = (options?: Options) =>
         return entry.tagged.tools
       }
 
-      const toCatalog = (name: ServerName, catalog: McpConnection.Catalog) =>
-        ResourceCatalog.make({
+      const toCatalog = (name: ServerName, catalog?: McpConnection.Catalog) => {
+        // A faster server may have changed or disconnected while a sibling was still listing.
+        if (!catalog || entries.get(name)?.connection.client?.resourceVersion() !== catalog.version)
+          return ResourceCatalog.make({ resources: [], templates: [], incomplete: true })
+        return ResourceCatalog.make({
+          ...(catalog.incomplete && { incomplete: true }),
           resources: catalog.resources.map((resource) =>
             Resource.make({
               server: name,
@@ -1110,6 +1114,7 @@ export const layer = (options?: Options) =>
             }),
           ),
         })
+      }
 
       const disposeServer = Effect.fnUntraced(function* (name: ServerName, entry: ServerEntry) {
         const toolsChanged = advance(entry, { _tag: "Reset" })
@@ -1586,24 +1591,23 @@ export const layer = (options?: Options) =>
           )
         }),
         resourceCatalog: Effect.fn("MCP.resourceCatalog")(function* () {
-          const empty = ResourceCatalog.make({ resources: [], templates: [] })
           const catalogs = yield* Effect.forEach(
-            Array.from(entries),
-            ([name, entry]) =>
-              entry.connection.client
-                ? entry.connection.catalog(entry.connection.client).pipe(
-                    Effect.map((catalog) => toCatalog(name, catalog)),
-                    Effect.orElseSucceed(() => empty),
-                  )
-                : Effect.succeed(empty),
+            Array.from(entries).filter(([, entry]) => !McpLifecycle.disabled(entry.phase)),
+            ([name, entry]) => {
+              const client = entry.connection.client
+              const list = client
+                ? entry.connection.catalog(client).pipe(Effect.orElseSucceed(() => undefined))
+                : Effect.succeed(undefined)
+              return list.pipe(Effect.map((catalog) => ({ name, catalog })))
+            },
             { concurrency: "unbounded" },
           )
-          return mergeCatalogs(catalogs)
+          return mergeCatalogs(catalogs.map(({ name, catalog }) => toCatalog(name, catalog)))
         }),
         resources: Effect.fn("MCP.resources")(function* (input) {
           const name = ServerName.make(input.server)
           const target = yield* connected(name)
-          if (!target.client) return ResourceCatalog.make({ resources: [], templates: [] })
+          if (!target.client) return toCatalog(name)
           return mergeCatalogs([toCatalog(name, yield* target.entry.connection.catalog(target.client))])
         }),
         readResource: Effect.fn("MCP.readResource")(function* (input) {
@@ -1715,6 +1719,7 @@ export const layer = (options?: Options) =>
 
 function mergeCatalogs(catalogs: ReadonlyArray<ResourceCatalog>) {
   return ResourceCatalog.make({
+    ...(catalogs.some((catalog) => catalog.incomplete) && { incomplete: true }),
     resources: catalogs
       .flatMap((catalog) => catalog.resources)
       .toSorted(

@@ -248,6 +248,7 @@ export type { GetPromptResult, Prompt, ReadResourceResult, Resource }
 export type Skill = SdkSkill & { readonly attached?: true; readonly approved?: boolean }
 export type SkillFile = SdkSkillFile
 export type ResourceTemplate = ResourceTemplateType
+export type Listing<A> = { readonly items: ReadonlyArray<A>; readonly incomplete: boolean }
 
 /** Skill entries saved from an earlier listing, keeping those that still match the SDK's skill entry schema. */
 export const decodeSkills = (entries: ReadonlyArray<unknown>): ReadonlyArray<Skill> =>
@@ -326,10 +327,13 @@ export interface Connection {
   readonly title: string | undefined
   readonly instructions: string | undefined
   readonly discoveryIncomplete?: boolean
+  readonly resourceVersion: () => symbol
   readonly tools: () => Effect.Effect<Tool[], Error>
   readonly prompts: () => Effect.Effect<Prompt[], Error>
-  readonly resources: (options?: { readonly refresh?: boolean }) => Effect.Effect<Resource[], Error>
-  readonly resourceTemplates: (options?: { readonly refresh?: boolean }) => Effect.Effect<ResourceTemplateType[], Error>
+  readonly resources: (options?: { readonly refresh?: boolean }) => Effect.Effect<Listing<Resource>, Error>
+  readonly resourceTemplates: (options?: {
+    readonly refresh?: boolean
+  }) => Effect.Effect<Listing<ResourceTemplateType>, Error>
   /** Resolves to undefined when the server does not advertise resources. */
   readonly readResource: (
     input: { readonly uri: string } & PerRequest,
@@ -468,10 +472,12 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
     changed[key] = callback
     if (missed.delete(key)) callback()
   }
-  const generation = { tools: 0, prompts: 0, resources: 0 }
+  // A version must also differ from the first list on a replacement connection.
+  const initial = Symbol()
+  const generation = { tools: initial, prompts: initial, resources: initial }
   const listed = new Map<string, Tool>()
   const invalidate = (kind: keyof typeof changed) => {
-    generation[kind]++
+    generation[kind] = Symbol()
     if (kind === "tools") listed.clear()
     changed[kind]()
   }
@@ -867,7 +873,7 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
             if (generation[kind] !== start) return undefined
             if (partial) incomplete.add(what)
             else incomplete.delete(what)
-            return result
+            return { result, partial }
           }),
         )
       })
@@ -1185,6 +1191,7 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
       get discoveryIncomplete() {
         return incomplete.size > 0
       },
+      resourceVersion: () => generation.resources,
       // Events are defined for 2026-07-28 only.
       events:
         options.events && client.getProtocolEra() === "modern" && client.getServerCapabilities()?.extensions?.[EVENTS]
@@ -1221,6 +1228,7 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
         ? {
             list: () =>
               currentList("resources", "list MCP skills", (options) => skills.list({}, options)).pipe(
+                Effect.map((page) => page?.result),
                 Effect.tap((result) =>
                   Effect.forEach(
                     result?.invalid ?? [],
@@ -1257,6 +1265,7 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
       tools: () =>
         advertised("tools")
           ? currentList("tools", "list MCP tools", (options) => client.listTools(undefined, options)).pipe(
+              Effect.map((page) => page?.result),
               // Our SDK patch leaves the listed tools unchecked, so one malformed tool doesn't fail the
               // whole list; each is checked here and copied, dropping fields of the wrong type.
               Effect.flatMap((result) => {
@@ -1312,21 +1321,32 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
       prompts: () =>
         advertised("prompts")
           ? currentList("prompts", "list MCP prompts", (options) => client.listPrompts(undefined, options)).pipe(
-              Effect.map((r) => r?.prompts ?? []),
+              Effect.map((page) => page?.result.prompts ?? []),
             )
           : Effect.succeed([]),
       resources: () =>
         advertised("resources")
           ? currentList("resources", "list MCP resources", (options) => client.listResources(undefined, options)).pipe(
-              Effect.map((r) => r?.resources ?? []),
+              Effect.map((page) => ({ items: page?.result.resources ?? [], incomplete: page?.partial ?? true })),
             )
-          : Effect.succeed([]),
+          : Effect.succeed({ items: [], incomplete: false }),
       resourceTemplates: () =>
         advertised("resources")
-          ? currentList("resources", "list MCP resource templates", (options) =>
-              client.listResourceTemplates(undefined, options),
-            ).pipe(Effect.map((r) => r?.resourceTemplates ?? []))
-          : Effect.succeed([]),
+          ? currentList("resources", "list MCP resource templates", async (options) => {
+              try {
+                return await client.listResourceTemplates(undefined, options)
+              } catch (error) {
+                // A server can offer resources without implementing the optional template list.
+                if (error instanceof ProtocolError && error.code === -32601) return { resourceTemplates: [] }
+                throw error
+              }
+            }).pipe(
+              Effect.map((page) => ({
+                items: page?.result.resourceTemplates ?? [],
+                incomplete: page?.partial ?? true,
+              })),
+            )
+          : Effect.succeed({ items: [], incomplete: false }),
       readResource: (input) => {
         if (!advertised("resources")) return Effect.succeed(undefined)
         return read(
@@ -1351,7 +1371,7 @@ export const connect = Effect.fnUntraced(function* (options: ConnectOptions) {
       callTool: (input) => {
         // Never turn a call queued against a withdrawn declaration into an ordinary
         // call with guessed headers or execution mode. The server still authorizes each call.
-        const available = () => generation.tools === 0 || listed.has(input.name)
+        const available = () => generation.tools === initial || listed.has(input.name)
         const unavailable = () =>
           Effect.fail(new Error("Tool unavailable after a catalog change. Refresh the tool list."))
         if (!available()) return unavailable()

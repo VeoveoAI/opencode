@@ -64,6 +64,14 @@ elicitation handler belongs to that Location. Binding it must preserve
 the live coverage of the underlying connection. Check both Locations
 after a partial list and after a complete list on the same connection.
 
+The resource catalog and the model's listing tool include `incomplete: true`
+when a requested resource or template list is partial, unavailable or
+superseded. Omit it for complete results, including empty catalogs. Keep
+usable entries and the server key needed for each read. A missing optional
+template method contributes an empty list. Excluded and disabled connections
+contribute nothing. Keep coverage specific to the request and omit diagnostic
+details. Never substitute a previous catalog or infer coverage from counts.
+
 Exercise a later page with missing providers, an empty intermediate page,
 withdrawal on a cursor loop and recovery on a complete refresh. Check the
 model's instructions alongside the tools it can invoke.

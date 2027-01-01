@@ -131,6 +131,7 @@ const quirks: ReadonlyArray<{
       Effect.gen(function* () {
         const catalog = yield* place.mcp.resourceCatalog()
         expect([catalog.resources.map((resource) => resource.uri), catalog.templates]).toEqual([[README.uri], []])
+        expect(catalog).not.toHaveProperty("incomplete")
       }),
   },
   {

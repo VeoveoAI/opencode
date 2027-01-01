@@ -1100,7 +1100,11 @@ export type McpServer = {
   integrationID?: IntegrationID
 }
 
-export type McpResourceCatalog = { resources: Array<McpResource>; templates: Array<McpResourceTemplate> }
+export type McpResourceCatalog = {
+  resources: Array<McpResource>
+  templates: Array<McpResourceTemplate>
+  incomplete?: boolean
+}
 
 export type McpResourceContent = { server: string; uri: string; contents: Array<McpResourceContentPart> }
 

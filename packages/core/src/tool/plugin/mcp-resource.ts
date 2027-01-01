@@ -28,10 +28,7 @@ export const Plugin = {
               Schema.String.annotate({ description: "MCP server name as configured. Omit to list every server." }),
             ),
           }),
-          output: Schema.Struct({
-            resources: Schema.Array(Mcp.Resource),
-            templates: Schema.Array(Mcp.ResourceTemplate),
-          }),
+          output: Mcp.ResourceCatalog,
           execute: (input, context) =>
             Effect.gen(function* () {
               // Listing every server checks each server name so per-server rules still apply.
@@ -49,6 +46,7 @@ export const Plugin = {
               // MCP App views (`ui://`) are UI for the client to render, not content for the model.
               return {
                 output: {
+                  ...catalog,
                   resources: catalog.resources.filter((resource) => !resource.uri.startsWith("ui://")),
                   templates: catalog.templates.filter((template) => !template.uriTemplate.startsWith("ui://")),
                 },

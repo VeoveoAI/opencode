@@ -94,22 +94,44 @@ export interface Input {
 }
 
 export interface Catalog {
+  readonly version: symbol
   readonly resources: ReadonlyArray<McpClient.Resource>
   readonly templates: ReadonlyArray<McpClient.ResourceTemplate>
+  readonly incomplete: boolean
 }
+
+// Leave session recovery and authentication failures to the connection.
+const available = <A>(list: Effect.Effect<McpClient.Listing<A>, Error>) =>
+  list.pipe(
+    Effect.catchIf(
+      (error) =>
+        !(error instanceof McpError.NeedsAuthError) &&
+        !(error instanceof McpError.SessionExpiredError) &&
+        !(error instanceof McpError.RequestInterruptedError),
+      () => Effect.succeed({ items: [], incomplete: true }),
+    ),
+  )
 
 export const readCatalog = (
   client: McpClient.Connection,
   options?: { readonly refresh?: boolean },
-): Effect.Effect<Catalog, Error> =>
-  Effect.all(
+): Effect.Effect<Catalog, Error> => {
+  const version = client.resourceVersion()
+  return Effect.all(
     {
-      resources: client.resources(options),
-      // Some servers declare resources without implementing template listing.
-      templates: client.resourceTemplates(options).pipe(Effect.orElseSucceed(() => [])),
+      resources: available(client.resources(options)),
+      templates: available(client.resourceTemplates(options)),
     },
     { concurrency: "unbounded" },
+  ).pipe(
+    Effect.map(({ resources, templates }) => ({
+      version,
+      resources: resources.items,
+      templates: templates.items,
+      incomplete: resources.incomplete || templates.incomplete,
+    })),
   )
+}
 
 /** One server connection, reconnected in place, with the catalogs it listed. */
 export interface Connection {

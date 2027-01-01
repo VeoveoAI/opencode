@@ -125,6 +125,8 @@ describe("MCP pool", () => {
       })
       const partial = yield* a.mcp.resources({ server: "fixture" })
       expect(partial.resources.map((item) => item.uri)).toEqual(["docs://visible"])
+      expect(partial).toMatchObject({ incomplete: true })
+      expect(yield* b.mcp.resourceCatalog()).toMatchObject({ incomplete: true })
       for (const place of [a, b]) {
         const notice = yield* place.mcp.instructions()
         expect(notice[0]?.instructions).toContain("discovery is incomplete")
@@ -133,8 +135,53 @@ describe("MCP pool", () => {
       restore()
       const complete = yield* b.mcp.resourceCatalog()
       expect(complete.resources.map((item) => item.uri)).toEqual(["docs://readme"])
+      expect(complete).not.toHaveProperty("incomplete")
       for (const place of [a, b]) expect(yield* place.mcp.instructions()).toEqual([])
       expect(server.seen.lists).toBe(1)
+    }),
+  )
+
+  it.live("distinguishes a failed resource listing from an empty catalog and retains healthy templates", () =>
+    Effect.gen(function* () {
+      const server = yield* serve({ era: "modern" })
+      const place = yield* (yield* world).open({ servers: { fixture: remote(server.url) } })
+      expect(yield* place.settled("fixture")).toEqual({ status: "connected" })
+      server.intercept((_, body) => {
+        if (body?.method === "resources/list")
+          return Response.json({ jsonrpc: "2.0", id: body.id, error: { code: -32603, message: "private failure" } })
+      })
+      const catalog = yield* place.mcp.resourceCatalog()
+      expect(catalog).toMatchObject({ resources: [], incomplete: true })
+      expect(catalog.templates.length).toBeGreaterThan(0)
+      expect(JSON.stringify(catalog)).not.toContain("private failure")
+    }),
+  )
+
+  it.live("drops withdrawn entries while another resource catalog is still loading", () =>
+    Effect.gen(function* () {
+      const fast = yield* serve({ era: "modern" })
+      const slow = yield* serve({ era: "modern" })
+      const place = yield* (yield* world).open({ servers: { fast: remote(fast.url), slow: remote(slow.url) } })
+      for (const name of ["fast", "slow"]) yield* place.settled(name)
+      const entered = Deferred.makeUnsafe<void>()
+      const gate = Promise.withResolvers<void>()
+      yield* Effect.addFinalizer(() => Effect.sync(() => gate.resolve()))
+      slow.intercept(async (_, body) => {
+        if (body?.method !== "resources/list") return
+        Deferred.doneUnsafe(entered, Exit.void)
+        await gate.promise
+      })
+      const pending = yield* place.mcp.resourceCatalog().pipe(Effect.forkChild)
+      yield* Deferred.await(entered)
+      yield* until("fast resource response", place.mcp.instructions(), () =>
+        fast.seen.methods.includes("resources/templates/list"),
+      )
+      yield* place.mcp.disconnect("fast")
+      gate.resolve()
+      const result = yield* Fiber.join(pending)
+      expect(result.resources.map((item) => item.server)).toEqual(["slow"])
+      expect(result.templates.map((item) => item.server)).toEqual(["slow"])
+      expect(result.incomplete).toBe(true)
     }),
   )
 

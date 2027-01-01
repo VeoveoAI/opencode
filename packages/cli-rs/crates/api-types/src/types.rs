@@ -7843,6 +7843,8 @@ pub struct McpResourceTemplate {
 pub struct McpResourceCatalog {
     pub resources: Vec<McpResource>,
     pub templates: Vec<McpResourceTemplate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub incomplete: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]

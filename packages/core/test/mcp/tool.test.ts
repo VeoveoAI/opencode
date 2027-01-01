@@ -242,6 +242,18 @@ describe("MCP tools", () => {
       )
       // The fixture's MCP App view (`ui://`) is left out.
       expect(listed.resources).toEqual([{ server: "fixture", name: "Readme", uri: README.uri }])
+      expect(listed).not.toHaveProperty("incomplete")
+      const restore = server.intercept((_, body) => {
+        if (body?.method === "resources/templates/list")
+          return Response.json({ jsonrpc: "2.0", id: body.id, error: { code: -32603, message: "private failure" } })
+      })
+      const partial = yield* run('return await tools.opencode.list_mcp_resources({ server: "fixture" })')
+      expect(JSON.parse(partial.output?.output)).toEqual({
+        resources: listed.resources,
+        templates: [],
+        incomplete: true,
+      })
+      restore()
       const read = yield* run(
         'const resource = await tools.opencode.read_mcp_resource({ server: "fixture", uri: "docs://readme" }); return resource.contents[0].text',
       )

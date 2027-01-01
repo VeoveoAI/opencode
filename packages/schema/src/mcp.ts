@@ -156,6 +156,7 @@ export interface ResourceCatalog extends Schema.Schema.Type<typeof ResourceCatal
 export const ResourceCatalog = Schema.Struct({
   resources: Schema.Array(Resource),
   templates: Schema.Array(ResourceTemplate),
+  incomplete: optional(Schema.Boolean),
 }).annotate({ identifier: "Mcp.ResourceCatalog" })
 
 const Meta = Schema.Record(Schema.String, Schema.Json)
