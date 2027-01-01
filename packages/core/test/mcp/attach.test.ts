@@ -32,6 +32,26 @@ const changes = (place: Place) =>
   place.published(McpEvent.ToolsChanged).filter((event) => event.data.server === "client").length
 
 describe("MCP attached clients", () => {
+  it.live("shares queued refreshes on an attached client without losing its replacement list", () =>
+    Effect.gen(function* () {
+      const place = yield* (yield* world).open({})
+      const { server } = yield* attach(place, ["old"])
+      const lists = { count: 0 }
+      server.server.setRequestHandler("tools/list", async () => {
+        if (++lists.count === 1) {
+          await Promise.all(Array.from({ length: 8 }, () => server.server.sendToolListChanged()))
+          return { tools: [{ name: "obsolete", inputSchema: { type: "object" as const } }] }
+        }
+        return { tools: [{ name: "current", inputSchema: { type: "object" as const } }] }
+      })
+      yield* Effect.promise(() => server.server.sendToolListChanged())
+      yield* until("replacement", names(place), (tools) => tools.includes("current"))
+      // Registering a second client takes the same lock after all queued refreshes.
+      yield* attach(place, ["next"])
+      expect(lists.count).toBe(2)
+    }),
+  )
+
   it.live("stack under one name: the newest serves, and the one below takes over when it goes", () =>
     Effect.gen(function* () {
       const place = yield* (yield* world).open({})

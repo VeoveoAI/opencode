@@ -21,6 +21,34 @@ const open = (fake: ReturnType<typeof fakeStdio>) =>
 const echo = (place: Place) => place.mcp.callTool({ server: "fixture", name: "echo" })
 
 describe("MCP reconnect", () => {
+  it.effect("reads once more for a burst during a configured tool refresh", () =>
+    Effect.gen(function* () {
+      const fake = fakeStdio()
+      const place = yield* open(fake)
+      yield* place.settled("fixture")
+      const server = fake.server()
+      const started = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<void>()
+      const lists = { count: 0 }
+      server.setRequestHandler("tools/list", async () => {
+        if (++lists.count > 1) return { tools: [] }
+        started.resolve()
+        await release.promise
+        return { tools: [{ name: "echo", inputSchema: { type: "object" as const } }] }
+      })
+      yield* Effect.promise(() => server.sendToolListChanged())
+      yield* Effect.promise(() => started.promise)
+      yield* Effect.promise(() => Promise.all(Array.from({ length: 8 }, () => server.sendToolListChanged())))
+      yield* drain
+      release.resolve()
+      yield* until("withdrawal", place.mcp.tools(), (tools) => tools.length === 0)
+      yield* drain
+      expect(lists.count).toBe(2)
+      expect((yield* echo(place).pipe(Effect.flip)).message).toContain("Tool unavailable")
+      expect(fake.state.spawns).toBe(1)
+    }),
+  )
+
   it.live("withdraws changed HTTP tools from discovery and dispatch while other servers remain available", () =>
     Effect.gen(function* () {
       const hub = yield* serve({ era: "modern" })

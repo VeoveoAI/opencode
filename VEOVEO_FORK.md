@@ -34,6 +34,17 @@ dispatch and parameter headers. A reply started before the change cannot repopul
 either copy. Refreshes use the existing connection, list requests, bounded retries and
 catalog events.
 
+Each notification invalidates the listed declarations immediately. While a
+refresh waits for its connection lock, further changes to that same list
+share the queued read. Once it starts, another change requires one fresh
+read and invalidates the outstanding reply. This applies to configured and
+attached connections. Keep separate lists and connections independent and
+preserve the existing subscription and reconnect schedule.
+
+Hold a list request open across several changes. Check that the stale reply
+cannot restore dispatch and a single follow-up reads the replacement. Repeat
+with tool and resource changes together, including withdrawal and recovery.
+
 If a changed list cannot be read, withdraw that list and announce the change. Other
 connections remain usable. A later successful list can restore entries, including a tool
 with the same name and a different schema. The same rule applies when an idle attached

@@ -1295,8 +1295,8 @@ export const layer = (options?: Options) =>
             }),
             Effect.andThen(bus.publish(McpEvent.ToolsChanged, { server: name })),
           )
-          result.connection.onToolsChanged(() =>
-            locked(Effect.suspend(() => (attached.get(name)?.at(-1) === entry ? refresh : Effect.void))),
+          result.connection.onToolsChanged(
+            McpConnection.queueRefresh(locked, () => (attached.get(name)?.at(-1) === entry ? refresh : Effect.void)),
           )
           const skills = result.connection.skills
           if (skills) {
@@ -1312,8 +1312,10 @@ export const layer = (options?: Options) =>
               }),
             )
             // MCP Skills announces a changed skill list as a resource list change.
-            result.connection.onResourcesChanged(() =>
-              locked(Effect.suspend(() => (attached.get(name)?.at(-1) === entry ? refreshSkills : Effect.void))),
+            result.connection.onResourcesChanged(
+              McpConnection.queueRefresh(locked, () =>
+                attached.get(name)?.at(-1) === entry ? refreshSkills : Effect.void,
+              ),
             )
           }
           yield* Effect.logInfo("mcp client attached", { server: name, tools: entry.tools.length })

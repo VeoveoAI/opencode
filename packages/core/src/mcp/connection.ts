@@ -193,6 +193,25 @@ export const invalid = (events: Events, error: McpError.InvalidConfigError): Con
   }
 }
 
+// The client invalidates declarations on every hint. Share only the wait for the
+// lock. A change during the read supersedes its reply and needs another read.
+export function queueRefresh<E>(
+  schedule: (effect: Effect.Effect<void, E>) => void,
+  refresh: () => Effect.Effect<void, E>,
+) {
+  let queued = false
+  return () => {
+    if (queued) return
+    queued = true
+    schedule(
+      Effect.suspend(() => {
+        queued = false
+        return refresh()
+      }),
+    )
+  }
+}
+
 export function make(input: Input): Connection & {
   /**
    * Re-lists the live connection's catalogs and announces each change. Expects the caller to hold the lock.
@@ -305,10 +324,12 @@ export function make(input: Input): Connection & {
     // Background refreshes (list-changed) can observe the expiry too; they do not retry, so
     // reconnect here for them. Foreground calls reconnect through `recovering`.
     client.onSessionExpired(() => input.fork(recover(client)))
-    client.onToolsChanged(() => live(relist(client, "tools", refreshTools(client))))
-    client.onPromptsChanged(() => live(refreshPrompts(client)))
+    client.onToolsChanged(queueRefresh(live, () => relist(client, "tools", refreshTools(client))))
+    client.onPromptsChanged(queueRefresh(live, () => refreshPrompts(client)))
     // MCP Skills announces a changed skill list as a resource list change.
-    client.onResourcesChanged(() => live(input.events.changed("resources").pipe(Effect.andThen(refreshSkills(client)))))
+    client.onResourcesChanged(
+      queueRefresh(live, () => input.events.changed("resources").pipe(Effect.andThen(refreshSkills(client)))),
+    )
   }
 
   const start: Effect.Effect<void> = Effect.suspend(() =>
