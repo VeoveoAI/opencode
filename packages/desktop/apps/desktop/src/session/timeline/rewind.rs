@@ -644,7 +644,6 @@ fn latest_visible_user_id<'a>(s: &'a App, session: &str) -> Option<&'a str> {
 #[cfg(all(target_arch = "wasm32", rune_wasm_split))]
 fn unloaded_user_actions(s: &App, p: &Pal, session: &str, id: &str) -> Option<El> {
     if session.is_empty() || !is_root_session(s, session) { return None; }
-    let latest = latest_visible_user_id(s, session) == Some(id);
     let turn = crate::speech::listening(s)
         .then(|| s.transcripts.get(session).and_then(|t| t.hot_index_of(id).map(|i| session_view::timeline::turn_of(t, i).0)))
         .flatten();
@@ -656,12 +655,7 @@ fn unloaded_user_actions(s: &App, p: &Pal, session: &str, id: &str) -> Option<El
             .on_press(move |app: &mut App, tx: &mut Tx| run_message_item(app, &sid, &mid, item, tx))
     };
     let fork = button("fork", opencode_i18n::t!("ui.message.forkMessage"), &ic::FORK, "fork");
-    let revert = if latest {
-        button("revert", opencode_i18n::t!("ui.message.undoMessage"), &ic::OUTLINE_UNDO, "revert")
-    } else {
-        button("revert", opencode_i18n::t!("ui.message.revertMessage"), &ic::RESET, "revert")
-    };
-    Some(row().key(format!("user-menu-{id}")).gap(4.0).center_y().child(fork).child(revert))
+    Some(row().key(format!("user-menu-{id}")).gap(4.0).center_y().child(fork))
 }
 
 #[cfg(all(target_arch = "wasm32", rune_wasm_split))]
@@ -718,12 +712,7 @@ fn unloaded_message_items(s: &App, session: &str, mid: &str, mut menu: Menu) -> 
     if !root { return Some(menu); }
     if pending { return Some(menu.separator().item(Item::new("delete", opencode_i18n::t!("ui.message.deletePending")).icon(&ic::OUTLINE_TRASH).danger(true))); }
     menu = menu.item(Item::new("fork", opencode_i18n::t!("ui.message.forkMessage")).icon(&ic::FORK));
-    let revert = if latest_visible_user_id(s, session) == Some(mid) {
-        Item::new("revert", opencode_i18n::t!("ui.message.undoMessage")).icon(&ic::OUTLINE_UNDO)
-    } else {
-        Item::new("revert", opencode_i18n::t!("ui.message.revertMessage")).icon(&ic::RESET)
-    };
-    Some(menu.separator().item(revert))
+    Some(menu)
 }
 
 #[cfg(all(target_arch = "wasm32", rune_wasm_split))]
@@ -732,11 +721,6 @@ fn unloaded_run_message_item(s: &mut App, sid: &str, mid: &str, id: &str, tx: &m
         "queue" => App::queue_pending(s, sid, mid, tx),
         "copy" => if let Some(body) = message_body(s, sid, mid).or_else(|| pending_body(s, sid, mid)).or_else(|| reply_body(s, sid, mid)) { tx.copy(body); },
         "fork" => { let _started = App::fork_from(s, sid, mid, tx); }
-        "revert" if is_root_session(s, sid) => {
-            tx.animated();
-            let guard = RewindGuard::capture(s, sid, Some(mid), false);
-            split::enqueue_explicit_guarded(s, Some(sid), PendingAction::RewindTo { session: sid.to_owned(), message_id: mid.to_owned() }, Some(guard), tx);
-        }
         "delete" => App::withdraw(s, sid, mid, tx),
         _ => {}
     }

@@ -538,13 +538,11 @@ pub fn inbox_changed(host: &mut dyn RewindHost, sid: &str) {
 fn menu_key(id: &str) -> String { format!("user-menu-{id}") }
 
 /// A delivered prompt's actions after Copy in its hover footer (`message-content.tsx:440-498`'s
-/// items as buttons): Fork from here, then Undo on the newest prompt or Revert to here on an older
-/// one, where the session can rewind (a subagent's can't fork or rewind). The row carries the menu's
+/// items as buttons): Fork from here on a root session. The row carries the menu's
 /// key, so [`toggle_message_menu`] opens the menu from it. Its right-click menu has the rest.
 pub fn user_actions<H: RewindHost + 'static>(host: &H, p: &Pal, session: &str, id: &str) -> Option<El> {
     if session.is_empty() || !can_rewind_session(host, session) { return None; }
     let busy = host.rewind().busy_on(host.rewind_server(), session);
-    let latest = is_latest_user(host, session, id);
     let turn = host.assistive()
         .then(|| host.transcript(session).and_then(|t| t.hot_index_of(id).map(|i| session_view::timeline::turn_of(t, i).0)))
         .flatten();
@@ -560,12 +558,7 @@ pub fn user_actions<H: RewindHost + 'static>(host: &H, p: &Pal, session: &str, i
         }
     };
     let fork = button("fork", opencode_i18n::t!("ui.message.forkMessage"), &ic::FORK, "fork");
-    let revert = if latest {
-        button("revert", opencode_i18n::t!("ui.message.undoMessage"), &ic::OUTLINE_UNDO, "revert")
-    } else {
-        button("revert", opencode_i18n::t!("ui.message.revertMessage"), &ic::RESET, "revert")
-    };
-    Some(rune::row().key(menu_key(id)).gap(4.0).center_y().child(fork).child(revert))
+    Some(rune::row().key(menu_key(id)).gap(4.0).center_y().child(fork))
 }
 
 /// What [`user_actions`] shows for prompt `id`, for its row's memo key.
@@ -670,13 +663,7 @@ pub fn message_items(host: &dyn RewindHost, session: &str, mid: &str, mut menu: 
         return Some(menu.separator().item(Item::new("delete", opencode_i18n::t!("ui.message.deletePending")).icon(&ic::OUTLINE_TRASH).danger(true).enabled(!busy)));
     }
     menu = menu.item(Item::new("fork", opencode_i18n::t!("ui.message.forkMessage")).icon(&ic::FORK).enabled(!busy));
-    let latest = is_latest_user(host, session, mid);
-    let revert = if latest {
-        Item::new("revert", opencode_i18n::t!("ui.message.undoMessage")).icon(&ic::OUTLINE_UNDO).enabled(!busy)
-    } else {
-        Item::new("revert", opencode_i18n::t!("ui.message.revertMessage")).icon(&ic::RESET).enabled(!busy)
-    };
-    Some(menu.separator().item(revert))
+    Some(menu)
 }
 
 /// Runs message item `id` ([`message_items`]) on message `mid`.
@@ -689,12 +676,6 @@ pub fn run_message_item(host: &mut dyn RewindHost, sid: &str, mid: &str, id: &st
             }
         }
         "fork" => host.fork_from_message(sid, mid, tx),
-        "revert" => {
-            // The menu closes in its frame, but the rows it reverts leave on their own exits, as
-            // a revert from anywhere else does.
-            tx.animated();
-            rewind_to(host, sid, mid, tx);
-        }
         "delete" => host.withdraw_pending(sid, mid, tx),
         _ => {}
     }

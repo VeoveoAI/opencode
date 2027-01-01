@@ -251,34 +251,7 @@ impl Feature<App> for HistoryFeature {
             #[cfg(not(all(target_arch = "wasm32", rune_wasm_split)))]
             split::init_eager(s);
         });
-        builder.add_command(
-            CommandEntry::<App>::from_key(
-                "session.undo",
-                opencode_i18n::key!("command.session.undo"),
-                crate::commands::order::UNDO,
-                |s, tx| {
-                    let _undone = s.undo_last(tx);
-                },
-            )
-            .describe(opencode_i18n::key!("command.session.undo.description"))
-            .slash("undo")
-            .section("session")
-            .when(App::can_undo_session),
-        );
-        builder.add_command(
-            CommandEntry::<App>::from_key(
-                "session.redo",
-                opencode_i18n::key!("command.session.redo"),
-                crate::commands::order::REDO,
-                |s, tx| {
-                    let _redone = s.redo_revert(tx);
-                },
-            )
-            .describe(opencode_i18n::key!("command.session.redo.description"))
-            .slash("redo")
-            .section("session")
-            .when(App::can_redo_session),
-        );
+        // Hosted repository history belongs to Lore. Keep session forks available.
         builder.add_command(
             CommandEntry::<App>::from_key(
                 "session.fork",

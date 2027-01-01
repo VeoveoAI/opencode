@@ -30,7 +30,6 @@ async function open(revert?: Record<string, unknown>) {
   for (const id of [undefined, base.id]) takeDraft(id)
   const session = revert ? { ...base, revert } : base
   const staged: unknown[] = []
-  const nextStage = Promise.withResolvers<unknown>()
   const app = await createAppFixture({
     width: 100,
     height: 30,
@@ -47,7 +46,6 @@ async function open(revert?: Record<string, unknown>) {
       if (request.method === "POST" && url.pathname === `/api/session/${base.id}/revert/stage`) {
         const body = await request.json()
         staged.push(body)
-        nextStage.resolve(body)
         return json({ data: { messageID: ask.id, files: [] } })
       }
       return undefined
@@ -61,53 +59,28 @@ async function open(revert?: Record<string, unknown>) {
   await app.mockMouse.click(x, y)
   // DialogSelect focuses its filter on a timer; wait for focus before typing so keys are not dropped.
   const menu = await app.waitForFrame(
-    (frame) =>
-      frame.includes("Revert (keep files)") && app.renderer.currentFocusedRenderable instanceof InputRenderable,
+    (frame) => frame.includes("Jump to") && app.renderer.currentFocusedRenderable instanceof InputRenderable,
   )
-  return { app, menu, staged, nextStage }
+  return { app, menu, staged }
 }
 
-test("Revert (keep files) stages with files: false and restores the prompt", async () => {
-  const { app, menu, nextStage } = await open()
-  await using _ = app
-  expect(menu).toContain("undo messages only")
-
-  await app.mockInput.typeText("keep files")
-  await app.waitForFrame((frame) => !frame.includes("Jump to") && frame.includes("Revert (keep files)"))
-  app.mockInput.pressEnter()
-
-  expect(await nextStage.promise).toEqual({ messageID: ask.id, files: false })
-  await app.waitForFrame((frame) => frame.split(ask.text).length - 1 === 2)
-})
-
-test("Revert stages with default file restore and restores the prompt", async () => {
-  const { app, nextStage } = await open()
-  await using _ = app
-
-  await app.mockInput.typeText("Revert")
-  await app.waitForFrame((frame) => !frame.includes("Jump to") && frame.includes("undo messages and file changes"))
-  app.mockInput.pressEnter()
-
-  expect(await nextStage.promise).toEqual({ messageID: ask.id })
-  await app.waitForFrame((frame) => frame.split(ask.text).length - 1 === 2)
-})
-
-test("Revert (keep files) warns and sends no request while a file revert is pending", async () => {
-  const { app, menu, staged } = await open({
-    messageID: later.id,
-    snapshot: "snap_1",
-    files: [{ file: "a.ts", status: "modified", additions: 1, deletions: 1, patch: "" }],
+for (const pending of [false, true]) {
+  test(`message actions preserve copy and fork without offering file or conversation revert (pending: ${pending})`, async () => {
+    const { app, menu, staged } = await open(
+      pending
+        ? {
+            messageID: later.id,
+            snapshot: "snap_1",
+            files: [{ file: "a.ts", status: "modified", additions: 1, deletions: 1, patch: "" }],
+          }
+        : undefined,
+    )
+    await using _ = app
+    expect(menu).toContain("Copy")
+    expect(menu).toContain("Fork")
+    expect(menu).not.toContain("Revert (keep files)")
+    expect(menu).not.toContain("undo messages")
+    expect(menu).not.toContain("file revert pending")
+    expect(staged).toEqual([])
   })
-  await using _ = app
-  expect(menu).toContain("file revert pending")
-
-  await app.mockInput.typeText("keep files")
-  await app.waitForFrame((frame) => !frame.includes("Jump to") && frame.includes("Revert (keep files)"))
-  app.mockInput.pressEnter()
-
-  const frame = await app.waitForFrame(
-    (frame) => !frame.includes("Revert (keep files)") && frame.includes("Send a message or run /redo first."),
-  )
-  expect(staged).toEqual([])
-  expect(frame.split(ask.text).length - 1).toBe(1)
-})
+}
