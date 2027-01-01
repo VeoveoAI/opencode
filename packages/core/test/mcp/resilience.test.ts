@@ -22,6 +22,48 @@ const open = (fake: ReturnType<typeof fakeStdio>, flags = "mcp_resilience") =>
 const echo = (place: Place) => place.mcp.callTool({ server: "fixture", name: "echo" })
 
 describe("MCP reconnect", () => {
+  it.effect("keeps later-page failures visible, refuses cursor loops and clears coverage on recovery", () =>
+    Effect.gen(function* () {
+      const fake = fakeStdio()
+      const place = yield* open(fake)
+      yield* place.settled("fixture")
+      const server = fake.server()
+      const tools = place.mcp.tools()
+      const instructions = place.mcp.instructions()
+      const initial = yield* instructions
+      const tool = { name: "echo", inputSchema: { type: "object" as const, properties: {} } }
+      const failure = { server: "private-fixture", surface: "tools", code: "discovery_pending" }
+      server.setRequestHandler("tools/list", async (request) => {
+        if (request.params?.cursor === undefined) return { tools: [tool], nextCursor: "middle" }
+        if (request.params.cursor === "middle")
+          return {
+            tools: [],
+            nextCursor: "end",
+            _meta: { "ai.veoveo/hub": { discovery: { failures: [failure] } } },
+          }
+        if (request.params.cursor !== "end") throw new Error("unexpected cursor")
+        return { tools: [{ ...tool, name: "last" }] }
+      })
+      yield* Effect.promise(() => server.sendToolListChanged())
+      yield* until("the final page", tools, (list) => list.some((item) => item.name === "last"))
+      const partial = yield* instructions
+      expect(partial[0].instructions).toContain("discovery is incomplete")
+      expect(partial[0].instructions).not.toContain(failure.server)
+      expect((yield* echo(place)).content).toEqual([{ type: "text", text: "ok" }])
+
+      server.setRequestHandler("tools/list", async () => ({ tools: [tool], nextCursor: "loop" }))
+      yield* Effect.promise(() => server.sendToolListChanged())
+      yield* until("the invalid list to withdraw", tools, (list) => list.length === 0)
+      expect((yield* instructions)[0].instructions).toContain("discovery is incomplete")
+
+      server.setRequestHandler("tools/list", async () => ({ tools: [tool] }))
+      yield* Effect.promise(() => server.sendToolListChanged())
+      yield* until("complete coverage", tools, (list) => list.length === 1)
+      expect(yield* instructions).toEqual(initial)
+      expect(fake.state.spawns).toBe(1)
+    }),
+  )
+
   it.effect("withdraws a failed tool refresh and recovers the new schema on the same connection", () =>
     Effect.gen(function* () {
       const fake = fakeStdio()

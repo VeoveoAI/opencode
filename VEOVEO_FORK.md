@@ -44,6 +44,24 @@ Exercise a changed list that fails, a subsequent recovery with new declarations
 and a delayed response overtaken by withdrawal. Check the model's inventory
 and call dispatch separately. No model generation is needed for these checks.
 
+### Coverage across pages
+
+The SDK walks opaque cursors, verifies skill entries and checks tool header
+declarations. Its maintained patch lets one request observe result metadata
+on each page before aggregation. A repeated cursor fails the list. An empty
+page with another cursor continues the same request.
+
+OpenCode uses Hub discovery metadata to keep a per-connection indication
+of incomplete coverage for each list. Only the current refresh can change
+that indication. Provide a fixed notice to the model independently of the
+server's optional instructions and never copy provider text into the notice.
+A partially available list keeps its usable entries. A complete refresh
+clears the notice for that list. A failed refresh cannot prove completion.
+
+Exercise a later page with missing providers, an empty intermediate page,
+withdrawal on a cursor loop and recovery on a complete refresh. Check the
+model's instructions alongside the tools it can invoke.
+
 ## Native verified skills and explicit source policy
 
 Upstream owns MCP Skills confirmation, source-qualified names, exact file
